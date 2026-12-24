@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { safeNext } from '@/lib/account/next'
 import { phoneOk } from '@/lib/account/phone'
@@ -63,5 +64,7 @@ export async function customerSignup(_p: AuthState, form: FormData): Promise<Aut
 
 export async function customerLogout() {
   await destroyCustomerSession()
+  revalidatePath('/', 'layout')
+  revalidatePath('/account', 'layout')
   redirect('/account/login')
 }

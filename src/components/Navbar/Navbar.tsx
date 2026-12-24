@@ -1,19 +1,29 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { motion } from 'framer-motion'
+import { User } from 'lucide-react'
 import Logo from '@/components/ui/Logo'
+import { getInitials } from '@/lib/account/initials'
 import MenuButton from './MenuButton'
 import type { Socials } from '@/components/ui/socials'
 import NavDrawer from './NavDrawer'
 
 const divider = <div className="w-0.5 self-stretch bg-sky" aria-hidden />
 
-export default function Navbar({ socials }: { socials: Socials }) {
+export default function Navbar({
+  socials,
+  customer,
+}: {
+  socials: Socials
+  customer?: { name: string; email: string } | null
+}) {
   const pathname = usePathname()
   const current = pathname === '/' ? 'home' : pathname.slice(1)
   const [open, setOpen] = useState(false)
+  const initials = customer ? getInitials(customer.name) : null
 
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : 'unset'
@@ -39,7 +49,15 @@ export default function Navbar({ socials }: { socials: Socials }) {
             <MenuButton open={open} onToggle={() => setOpen((v) => !v)} />
           </div>
           {divider}
-          <div className="flex items-center justify-end self-stretch p-2 md:min-w-[140px] md:flex-1 md:p-3">
+          <div className="flex items-center justify-end gap-2 self-stretch p-2 md:min-w-[140px] md:flex-1 md:p-3">
+            <Link
+              href={customer ? '/account' : '/account/login'}
+              aria-label={customer ? 'My account' : 'Sign in'}
+              title={customer ? customer.name || customer.email : 'Sign in'}
+              className="flex size-8 shrink-0 items-center justify-center rounded bg-sky/50 text-xs font-bold text-navy-deep transition-colors hover:bg-sky"
+            >
+              {customer && initials ? initials : <User size={16} strokeWidth={2} />}
+            </Link>
             <a
               href="https://wa.me/919654664191"
               target="_blank"
