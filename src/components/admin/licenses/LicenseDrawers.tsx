@@ -23,6 +23,8 @@ export function GenerateForm({ customers, products, onDone }: { customers: { id:
         <label className={lab}>License type<select name="type" defaultValue={LICENSE_TYPES[0]} className={input}>{LICENSE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label className={lab}>Activations allowed<input name="max" type="number" min={1} max={500} defaultValue={1} required className={input} /></label>
       </div>
+      <label className={lab}>Device key <span className="font-medium normal-case tracking-normal text-muted">(optional, prevents duplicate active device licences)</span><input name="deviceKey" maxLength={120} placeholder="e.g. MAC-PRO-01" className={input} /></label>
+      <label className={lab}>Custom licence key <span className="font-medium normal-case tracking-normal text-muted">(leave blank to auto-generate)</span><input name="customKey" maxLength={120} placeholder="Optional exact key" className={`${input} font-mono`} /></label>
       <label className={lab}>Expires on <span className="font-medium normal-case tracking-normal text-muted">(empty = lifetime)</span><input name="expires" type="date" defaultValue={nextYear()} className={input} /></label>
       {error && <p role="alert" className="rounded-lg bg-[#ef4444]/10 px-3 py-2 text-sm font-medium text-[#b91c1c]">{error}</p>}
       <button type="submit" disabled={pending} className={`${btn.gold} justify-center disabled:opacity-70`}>{pending ? 'Generating…' : 'Generate license'}</button>

@@ -101,241 +101,350 @@ export type PaymentsOverview = {
   }
 }
 
-const SEED_TRANSACTIONS: Transaction[] = [
-  {
-    id: 'pay_8Kq1Z9m',
-    orderId: '#WM-1049',
-    customer: 'Aarav Mehta',
-    product: 'Website Development',
-    gateway: 'Razorpay',
-    method: 'UPI',
-    grossAmount: 49500,
-    grossFormatted: '₹49,500',
-    fee: 1485,
-    feeFormatted: '₹1,485',
-    netAmount: 48015,
-    netFormatted: '₹48,015',
-    status: 'Successful',
-    date: 'Oct 22, 2026, 11:24 AM',
-  },
-  {
-    id: 'pay_8Kq0L2p',
-    orderId: '#WM-1048',
-    customer: 'Zoya Khan',
-    product: 'E-commerce Website',
-    gateway: 'Stripe',
-    method: 'Card',
-    grossAmount: 199000,
-    grossFormatted: '₹1,99,000',
-    fee: 5970,
-    feeFormatted: '₹5,970',
-    netAmount: 193030,
-    netFormatted: '₹1,93,030',
-    status: 'Successful',
-    date: 'Oct 22, 2026, 10:17 AM',
-  },
-  {
-    id: 'pay_8Jz9N4c',
-    orderId: '#WM-1046',
-    customer: 'Rohan Iyer',
-    product: 'CRM Software (Annual)',
-    gateway: 'Razorpay',
-    method: 'Net Banking',
-    grossAmount: 74999,
-    grossFormatted: '₹74,999',
-    fee: 2250,
-    feeFormatted: '₹2,250',
-    netAmount: 72749,
-    netFormatted: '₹72,749',
-    status: 'Pending',
-    date: 'Oct 21, 2026, 05:46 PM',
-  },
-  {
-    id: 'pay_8Jx2H8v',
-    orderId: '#WM-1047',
-    customer: 'Meera Shah',
-    product: 'Mailora SaaS Subscription',
-    gateway: 'Stripe',
-    method: 'Card',
-    grossAmount: 12000,
-    grossFormatted: '₹12,000',
-    fee: 360,
-    feeFormatted: '₹360',
-    netAmount: 11640,
-    netFormatted: '₹11,640',
-    status: 'Refunded',
-    date: 'Oct 20, 2026, 03:18 PM',
-  },
-  {
-    id: 'pay_8Jw7P3k',
-    orderId: '#WM-1045',
-    customer: 'Kabir Anand',
-    product: 'Custom Application Dev.',
-    gateway: 'Razorpay',
-    method: 'UPI',
-    grossAmount: 150000,
-    grossFormatted: '₹1,50,000',
-    fee: 4500,
-    feeFormatted: '₹4,500',
-    netAmount: 145500,
-    netFormatted: '₹1,45,500',
-    status: 'Successful',
-    date: 'Oct 19, 2026, 01:02 PM',
-  },
-]
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`
 
+export type PaymentFilter = {
+  status?: string
+  method?: string
+  q?: string
+  from?: string
+  to?: string
+}
+
+export type PaymentRecord = {
+  id: string
+  invoiceNumber: string
+  customer: string
+  email: string
+  orderId: string
+  amount: number
+  method: string
+  reference: string
+  status: 'pending' | 'received' | 'failed'
+  paidAt: string
+  createdAt: string
+}
+
+/** Server-side filtered payment records from PostgreSQL (excluding soft-deleted rows). */
+export async function listPayments(filter: PaymentFilter = {}): Promise<PaymentRecord[]> {
+  const { query } = await db()
+  const where: string[] = ['p.deleted_at IS NULL']
+  const params: unknown[] = []
+
+  if (filter.status && ['pending', 'received', 'failed'].includes(filter.status)) {
+    params.push(filter.status)
+    where.push(`p.status = $${params.length}`)
+  }
+  if (filter.method && filter.method !== 'All') {
+    params.push(filter.method)
+    where.push(`p.method = $${params.length}`)
+  }
+  if (filter.from && /^\d{4}-\d{2}-\d{2}$/.test(filter.from)) {
+    params.push(filter.from)
+    where.push(`p.created_at >= $${params.length}::date`)
+  }
+  if (filter.to && /^\d{4}-\d{2}-\d{2}$/.test(filter.to)) {
+    params.push(filter.to)
+    where.push(`p.created_at < ($${params.length}::date + interval '1 day')`)
+  }
+  if (filter.q && filter.q.trim()) {
+    params.push(`%${filter.q.trim()}%`)
+    const idx = params.length
+    where.push(`(p.client_name ILIKE $${idx} OR p.reference ILIKE $${idx} OR COALESCE(u.email, '') ILIKE $${idx} OR COALESCE(i.number, '') ILIKE $${idx})`)
+  }
+
+  return query<PaymentRecord>(
+    `SELECT p.id::text AS id,
+            COALESCE(i.number, 'INV-' || p.id) AS "invoiceNumber",
+            COALESCE(NULLIF(p.client_name, ''), NULLIF(u.name, ''), u.email, 'Direct Client') AS customer,
+            COALESCE(u.email, '') AS email,
+            CASE WHEN p.order_id IS NOT NULL THEN '#WM-' || p.order_id ELSE 'Manual' END AS "orderId",
+            p.amount::int AS amount,
+            p.method,
+            p.reference,
+            p.status,
+            COALESCE(to_char(p.paid_at, 'YYYY-MM-DD'), '') AS "paidAt",
+            to_char(p.created_at, 'YYYY-MM-DD') AS "createdAt"
+     FROM payments p
+     LEFT JOIN shop_users u ON u.id = p.customer_id
+     LEFT JOIN invoices i ON i.payment_id = p.id
+     WHERE ${where.join(' AND ')}
+     ORDER BY p.id DESC
+     LIMIT 500`,
+    params,
+  )
+}
+
+function mapMethod(m: string): PaymentMethodType {
+  if (m === 'Card') return 'Card'
+  if (m === 'Net Banking' || m === 'Bank Transfer') return 'Net Banking'
+  return 'UPI'
+}
+
+function mapStatus(s: string): TransactionStatus {
+  if (s === 'received' || s === 'Paid') return 'Successful'
+  if (s === 'failed' || s === 'Failed') return 'Failed'
+  if (s === 'Refunded' || s === 'Partially Refunded') return 'Refunded'
+  return 'Pending'
+}
+
+/** Real PostgreSQL-backed Payments & Finance overview (zero demo/seed rows). */
 export async function getPaymentsOverview(): Promise<PaymentsOverview> {
+  const { query } = await db()
+
+  const [payAgg] = await query<{
+    received_sum: string
+    received_count: string
+    pending_sum: string
+    pending_count: string
+    failed_sum: string
+    failed_count: string
+    total_count: string
+  }>(
+    `SELECT
+       COALESCE(SUM(amount) FILTER (WHERE status = 'received'), 0)::text AS received_sum,
+       count(*) FILTER (WHERE status = 'received')::text AS received_count,
+       COALESCE(SUM(amount) FILTER (WHERE status = 'pending'), 0)::text AS pending_sum,
+       count(*) FILTER (WHERE status = 'pending')::text AS pending_count,
+       COALESCE(SUM(amount) FILTER (WHERE status = 'failed'), 0)::text AS failed_sum,
+       count(*) FILTER (WHERE status = 'failed')::text AS failed_count,
+       count(*)::text AS total_count
+     FROM payments
+     WHERE deleted_at IS NULL`,
+  )
+
+  const [orderAgg] = await query<{
+    paid_sum: string
+    paid_count: string
+    pending_sum: string
+    pending_count: string
+    failed_sum: string
+    failed_count: string
+    refund_sum: string
+    refund_count: string
+  }>(
+    `SELECT
+       COALESCE(SUM(amount) FILTER (WHERE payment_status = 'Paid'), 0)::text AS paid_sum,
+       count(*) FILTER (WHERE payment_status = 'Paid')::text AS paid_count,
+       COALESCE(SUM(amount) FILTER (WHERE payment_status = 'Pending'), 0)::text AS pending_sum,
+       count(*) FILTER (WHERE payment_status = 'Pending')::text AS pending_count,
+       COALESCE(SUM(amount) FILTER (WHERE payment_status = 'Failed'), 0)::text AS failed_sum,
+       count(*) FILTER (WHERE payment_status = 'Failed')::text AS failed_count,
+       COALESCE(SUM(amount) FILTER (WHERE payment_status IN ('Refunded', 'Partially Refunded')), 0)::text AS refund_sum,
+       count(*) FILTER (WHERE payment_status IN ('Refunded', 'Partially Refunded'))::text AS refund_count
+     FROM shop_orders`,
+  )
+
+  const [expAgg] = await query<{ total: string }>(
+    `SELECT COALESCE(SUM(amount), 0)::text AS total FROM expenses WHERE deleted_at IS NULL`,
+  )
+
+  const expCats = await query<{ category: string; total: string }>(
+    `SELECT category, COALESCE(SUM(amount), 0)::text AS total FROM expenses WHERE deleted_at IS NULL GROUP BY category ORDER BY SUM(amount) DESC`,
+  )
+
+  const dbPayments = await listPayments()
+  const dbOrders = await query<{
+    id: string
+    customer: string
+    product: string
+    method: string
+    amount: number
+    status: string
+    date: string
+  }>(
+    `SELECT o.id::text AS id,
+            COALESCE(NULLIF(u.name, ''), u.email) AS customer,
+            p.name AS product,
+            o.method,
+            o.amount,
+            o.payment_status AS status,
+            to_char(o.created_at, 'YYYY-MM-DD') AS date
+     FROM shop_orders o
+     JOIN shop_users u ON u.id = o.user_id
+     JOIN shop_products p ON p.id = o.product_id
+     ORDER BY o.id DESC
+     LIMIT 100`,
+  )
+
+  const transactions: Transaction[] = [
+    ...dbPayments.map((p) => ({
+      id: p.invoiceNumber,
+      orderId: p.orderId,
+      customer: p.customer,
+      product: p.reference || 'Invoice Payment',
+      gateway: (p.method === 'Card' ? 'Stripe' : 'Razorpay') as PaymentGatewayType,
+      method: mapMethod(p.method),
+      grossAmount: p.amount,
+      grossFormatted: inr(p.amount),
+      fee: 0,
+      feeFormatted: '₹0',
+      netAmount: p.amount,
+      netFormatted: inr(p.amount),
+      status: mapStatus(p.status),
+      date: p.paidAt || p.createdAt,
+    })),
+    ...dbOrders.map((o) => ({
+      id: `ORD-${o.id}`,
+      orderId: `#WM-${o.id}`,
+      customer: o.customer,
+      product: o.product,
+      gateway: (o.method === 'Card' ? 'Stripe' : 'Razorpay') as PaymentGatewayType,
+      method: mapMethod(o.method),
+      grossAmount: o.amount,
+      grossFormatted: inr(o.amount),
+      fee: 0,
+      feeFormatted: '₹0',
+      netAmount: o.amount,
+      netFormatted: inr(o.amount),
+      status: mapStatus(o.status),
+      date: o.date,
+    })),
+  ]
+
+  const totalReceived = Number(payAgg?.received_sum ?? 0) + Number(orderAgg?.paid_sum ?? 0)
+  const pendingSum = Number(payAgg?.pending_sum ?? 0) + Number(orderAgg?.pending_sum ?? 0)
+  const pendingCount = Number(payAgg?.pending_count ?? 0) + Number(orderAgg?.pending_count ?? 0)
+  const failedSum = Number(payAgg?.failed_sum ?? 0) + Number(orderAgg?.failed_sum ?? 0)
+  const failedCount = Number(payAgg?.failed_count ?? 0) + Number(orderAgg?.failed_count ?? 0)
+  const refundSum = Number(orderAgg?.refund_sum ?? 0)
+  const refundCount = Number(orderAgg?.refund_count ?? 0)
+  const totalExpenses = Number(expAgg?.total ?? 0)
+  const netRevenue = Math.max(0, totalReceived - refundSum)
+  const totalTx = Number(payAgg?.total_count ?? 0) + dbOrders.length
+
+  const palette = ['#1e293b', '#f59e0b', '#3b82f6', '#10b981', '#06b6d4', '#94a3b8']
+  const expenseItems: ExpenseCategoryItem[] = expCats.map((c, idx) => ({
+    category: c.category,
+    pct: totalExpenses > 0 ? Math.round((Number(c.total) / totalExpenses) * 1000) / 10 : 0,
+    color: palette[idx % palette.length],
+  }))
+
+  const recentRefundRows = await query<{ id: string; customer: string; amount: number; date: string }>(
+    `SELECT o.id::text AS id, COALESCE(NULLIF(u.name, ''), u.email) AS customer, o.amount, to_char(o.created_at, 'YYYY-MM-DD') AS date
+     FROM shop_orders o JOIN shop_users u ON u.id = o.user_id
+     WHERE o.payment_status IN ('Refunded', 'Partially Refunded')
+     ORDER BY o.id DESC LIMIT 5`,
+  )
+
   return {
     stats: {
       totalRevenue: {
-        label: 'Total Revenue Collected',
-        value: '₹42,86,500',
-        badge: '+18.9%',
-        subtext: 'Gross payments received (248 orders)',
-        spark: [20, 24, 25, 29, 32, 35, 39, 43, 46, 50],
+        label: 'Total Payments Received',
+        value: inr(totalReceived),
+        badge: `${totalTx} txns`,
+        subtext: `${Number(payAgg?.received_count ?? 0) + Number(orderAgg?.paid_count ?? 0)} received payments`,
+        spark: [0, 0, 0, 0, 0, totalReceived || 1],
       },
       netRevenue: {
         label: 'Net Revenue',
-        value: '₹38,24,670',
-        badge: '+16.2%',
-        subtext: 'After refunds, gateway fees & adjustments',
-        spark: [18, 21, 23, 27, 29, 33, 36, 40, 43, 47],
+        value: inr(netRevenue),
+        badge: 'DB live',
+        subtext: 'Received payments minus refunds',
+        spark: [0, 0, 0, 0, 0, netRevenue || 1],
       },
       pendingPayments: {
         label: 'Pending Payments',
-        value: '₹1,24,000',
-        badge: '+6.8%',
-        subtext: '38 payments awaiting confirmation',
-        spark: [15, 14, 18, 16, 20, 22, 19, 23, 25, 24],
+        value: inr(pendingSum),
+        badge: `${pendingCount}`,
+        subtext: `${pendingCount} payments awaiting confirmation`,
+        spark: [0, 0, 0, 0, 0, pendingSum || 1],
       },
       failedTransactions: {
         label: 'Failed Transactions',
-        value: '₹86,000',
-        badge: '+4.1%',
-        subtext: '17 failed attempts (retry available)',
-        spark: [12, 15, 13, 17, 14, 16, 18, 20, 22, 21],
+        value: inr(failedSum),
+        badge: `${failedCount}`,
+        subtext: `${failedCount} failed attempts`,
+        spark: [0, 0, 0, 0, 0, failedSum || 1],
       },
       totalRefunds: {
         label: 'Total Refunds',
-        value: '₹2,41,830',
-        badge: '-12.4%',
-        subtext: '28 refunds processed',
-        spark: [30, 28, 29, 26, 25, 27, 24, 23, 22, 20],
+        value: inr(refundSum),
+        badge: `${refundCount}`,
+        subtext: `${refundCount} refunds processed`,
+        spark: [0, 0, 0, 0, 0, refundSum || 1],
       },
       totalBusinessExpenses: {
         label: 'Total Business Expenses',
-        value: '₹11,72,400',
-        badge: '+9.7%',
+        value: inr(totalExpenses),
+        badge: `${expCats.length} categories`,
         subtext: 'Operational & business expenditures',
-        spark: [10, 12, 14, 15, 17, 19, 21, 23, 25, 27],
+        spark: [0, 0, 0, 0, 0, totalExpenses || 1],
       },
       gatewayFees: {
-        label: 'Payment Gateway Fees',
-        value: '₹1,19,660',
-        badge: '+15.3%',
-        subtext: 'Processing fees (Razorpay, Stripe etc.)',
-        spark: [12, 14, 15, 17, 19, 21, 23, 26, 28, 30],
+        label: 'Total Transactions',
+        value: String(totalTx),
+        badge: 'All active',
+        subtext: 'Excludes soft-deleted records',
+        spark: [0, 0, 0, 0, 0, totalTx || 1],
       },
       pendingSettlements: {
         label: 'Pending Settlements',
-        value: '₹5,84,300',
-        badge: '+8.9%',
-        subtext: 'To be settled by payment gateways',
-        spark: [15, 17, 19, 21, 22, 25, 28, 30, 32, 35],
+        value: inr(pendingSum),
+        badge: `${pendingCount}`,
+        subtext: 'Awaiting settlement',
+        spark: [0, 0, 0, 0, 0, pendingSum || 1],
       },
     },
     revenueOverview: {
-      revenue: '₹42,86,500',
-      revBadge: '+18.9%',
-      expenses: '₹11,72,400',
-      expBadge: '+9.7%',
-      netProfit: '₹26,52,270',
-      profitBadge: '+23.6%',
-      labels: ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'],
-      revPoints: [18, 22, 26, 31, 36, 42.8],
-      expPoints: [6, 7.5, 8.2, 9.4, 10.5, 11.7],
+      revenue: inr(totalReceived),
+      revBadge: 'Live',
+      expenses: inr(totalExpenses),
+      expBadge: 'Live',
+      netProfit: inr(netRevenue - totalExpenses),
+      profitBadge: 'Live',
+      labels: ['Current'],
+      revPoints: [totalReceived],
+      expPoints: [totalExpenses],
     },
     serviceBreakdown: {
-      totalRevenueFormatted: '₹42,86,500',
-      items: [
-        { name: 'Website Development', pct: 32.4, color: '#1e3a8a' },
-        { name: 'SaaS Products', pct: 21.7, color: '#06b6d4' },
-        { name: 'CRM Software', pct: 14.6, color: '#10b981' },
-        { name: 'UI Templates', pct: 11.8, color: '#6366f1' },
-        { name: 'Application Development', pct: 9.8, color: '#a855f7' },
-        { name: 'Others', pct: 10.0, color: '#94a3b8' },
-      ],
+      totalRevenueFormatted: inr(totalReceived),
+      items: [],
     },
     gateways: [
       {
         name: 'Razorpay',
         status: 'Connected',
-        processed: 3128500,
-        processedFormatted: '₹31,28,500',
-        successCount: 232,
-        failedCount: 12,
+        processed: totalReceived,
+        processedFormatted: inr(totalReceived),
+        successCount: Number(payAgg?.received_count ?? 0) + Number(orderAgg?.paid_count ?? 0),
+        failedCount,
       },
       {
         name: 'Stripe',
-        status: 'Connected',
-        processed: 1158000,
-        processedFormatted: '₹11,58,000',
-        successCount: 94,
-        failedCount: 5,
+        status: 'Disconnected',
+        processed: 0,
+        processedFormatted: '₹0',
+        successCount: 0,
+        failedCount: 0,
       },
     ],
-    transactions: SEED_TRANSACTIONS,
+    transactions,
     pendingSettlements: {
-      totalFormatted: '₹5,84,300',
-      countText: 'Across 2 gateways',
-      items: [
-        {
-          gateway: 'Razorpay',
-          amountFormatted: '₹4,12,500',
-          expectedDate: 'Oct 23, 2026',
-        },
-        {
-          gateway: 'Stripe',
-          amountFormatted: '₹1,71,800',
-          expectedDate: 'Oct 24, 2026',
-        },
-      ],
+      totalFormatted: inr(pendingSum),
+      countText: `${pendingCount} pending`,
+      items: [],
     },
     recentRefunds: {
-      totalFormatted: '₹2,41,830',
-      countText: '28 refunds this period',
-      items: [
-        {
-          orderId: '#WM-1047',
-          customer: 'Meera Shah',
-          amountFormatted: '₹12,000',
-          date: 'Oct 20, 2026',
-        },
-        {
-          orderId: '#WM-1039',
-          customer: 'Dev Patel',
-          amountFormatted: '₹29,500',
-          date: 'Oct 18, 2026',
-        },
-      ],
+      totalFormatted: inr(refundSum),
+      countText: `${refundCount} refunds`,
+      items: recentRefundRows.map((r) => ({
+        orderId: `#WM-${r.id}`,
+        customer: r.customer,
+        amountFormatted: inr(r.amount),
+        date: r.date,
+      })),
     },
     expenseOverview: {
-      totalFormatted: '₹11,72,400',
-      totalShort: '₹11.72L',
-      items: [
-        { category: 'Salaries', pct: 32.1, color: '#1e293b' },
-        { category: 'Marketing & Ads', pct: 18.4, color: '#f59e0b' },
-        { category: 'Software & Tools', pct: 14.8, color: '#3b82f6' },
-        { category: 'Hosting & Servers', pct: 12.6, color: '#10b981' },
-        { category: 'Operations', pct: 11.3, color: '#06b6d4' },
-        { category: 'Others', pct: 10.8, color: '#94a3b8' },
-      ],
+      totalFormatted: inr(totalExpenses),
+      totalShort: inr(totalExpenses),
+      items: expenseItems,
     },
     taxGstSummary: {
-      gstCollected: '₹6,48,720',
-      gstInputCredit: '₹1,82,400',
-      taxableRevenue: '₹36,37,780',
-      gstPayable: '₹4,66,320',
+      gstCollected: '₹0',
+      gstInputCredit: '₹0',
+      taxableRevenue: inr(netRevenue),
+      gstPayable: '₹0',
     },
   }
 }

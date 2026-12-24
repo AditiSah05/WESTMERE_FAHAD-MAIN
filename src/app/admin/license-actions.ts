@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { AVAILABILITY, FORMATS, LICENSE_TYPES, makeKey } from '@/lib/license-shared'
 import { assertModule } from '@/lib/server/auth'
+import { sendBusinessEmail } from '@/lib/server/email'
 import { db } from '@/lib/server/schema'
 import { audit } from '@/lib/server/session'
 
@@ -15,16 +16,81 @@ const event = (q: Awaited<ReturnType<typeof db>>['query'], id: string | number, 
 export async function generateLicense(_p: LState, form: FormData): Promise<LState> {
   const me = await assertModule('licenses', 'write')
   const userId = s(form, 'customer'), productId = s(form, 'product'), type = s(form, 'type'), max = Number(s(form, 'max', 3)), expires = s(form, 'expires', 10)
+  const deviceKey = s(form, 'deviceKey', 120)
+  const rawCustom = form.get('customKey')
+  const customKey = typeof rawCustom === 'string' ? rawCustom.trim().slice(0, 120) : ''
+
   if (!(LICENSE_TYPES as readonly string[]).includes(type) || !Number.isInteger(max) || max < 1 || max > 500) return { error: 'Choose a type and 1 to 500 activations.' }
   if (expires && (!/^\d{4}-\d{2}-\d{2}$/.test(expires) || Number.isNaN(Date.parse(expires)))) return { error: 'Enter a valid expiry date or leave it empty for a lifetime licence.' }
+
   const { query } = await db()
-  const [ok] = await query<{ id: string }>(`SELECT u.id FROM shop_users u, shop_products p WHERE u.id::text = $1 AND p.id = $2`, [userId, productId])
-  if (!ok) return { error: 'Choose a customer and a product.' }
-  const [order] = await query<{ id: string }>(`SELECT id::text FROM shop_orders WHERE user_id::text = $1 AND product_id = $2 AND payment_status = 'Paid' ORDER BY id DESC LIMIT 1`, [userId, productId])
-  const key = makeKey(randomBytes(12))
-  const [row] = await query<{ id: string }>(`INSERT INTO shop_licenses (license_key, product_id, user_id, order_id, license_type, max_activations, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id::text`, [key, productId, userId, order?.id ?? null, type, max, expires || null])
-  await event(query, row.id, 'Created', `${type}, ${max} activation(s)${order ? `, order #WM-${order.id}` : ''}`)
-  await audit(me.userId, 'license_created', key)
+  const [target] = await query<{ id: string; email: string; name: string; product_name: string }>(
+    `SELECT u.id, u.email, u.name, p.name AS product_name FROM shop_users u, shop_products p WHERE u.id::text = $1 AND p.id = $2`,
+    [userId, productId],
+  )
+  if (!target) return { error: 'Choose a customer and a product.' }
+
+  // Move any past-due licences out of active status before checking conflicts.
+  await query(`UPDATE shop_licenses SET status = 'expired', updated_at = now() WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at < now()`)
+
+  if (deviceKey) {
+    const [existing] = await query<{ id: string }>(
+      `SELECT id::text FROM shop_licenses WHERE product_id = $1 AND device_key = $2 AND status = 'active' AND NOT revoked AND (expires_at IS NULL OR expires_at >= now()) LIMIT 1`,
+      [productId, deviceKey],
+    )
+    if (existing) {
+      return { error: 'An active licence already exists for this product and device. Renew or revoke it first.' }
+    }
+  }
+
+  const [order] = await query<{ id: string }>(
+    `SELECT id::text FROM shop_orders WHERE user_id::text = $1 AND product_id = $2 AND payment_status = 'Paid' ORDER BY id DESC LIMIT 1`,
+    [userId, productId],
+  )
+
+  const source = customKey ? 'custom' : 'auto'
+  let row: { id: string } | undefined
+  let finalKey = customKey
+
+  for (let attempt = 0; attempt < (source === 'auto' ? 5 : 1); attempt++) {
+    if (source === 'auto') finalKey = makeKey(randomBytes(20))
+    try {
+      const inserted = await query<{ id: string }>(
+        `INSERT INTO shop_licenses (license_key, product_id, user_id, order_id, license_type, max_activations, expires_at, source, device_key, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'active') RETURNING id::text`,
+        [finalKey, productId, userId, order?.id ?? null, type, max, expires || null, source, deviceKey],
+      )
+      row = inserted[0]
+      break
+    } catch (err: unknown) {
+      const pgErr = err as { code?: string; constraint?: string }
+      if (pgErr?.code === '23505') {
+        if (pgErr.constraint === 'shop_licenses_active_product_device_uq') {
+          return { error: 'An active licence already exists for this product and device. Renew or revoke it first.' }
+        }
+        if (source === 'custom') {
+          return { error: 'This custom licence key already exists. Enter a different key.' }
+        }
+        continue
+      }
+      throw err
+    }
+  }
+
+  if (!row) return { error: 'Could not generate a unique licence key. Please try again.' }
+
+  await event(query, row.id, 'Created', `${source}, ${type}, ${max} activation(s)${deviceKey ? `, device ${deviceKey}` : ''}${order ? `, order #WM-${order.id}` : ''}`)
+  await audit(me.userId, 'license_created', `${finalKey} (${source})`)
+
+  // Notification failure must not roll back the created licence.
+  await sendBusinessEmail({
+    template: 'licence_generated',
+    recipient: target.email,
+    subject: `Your Westmere licence key for ${target.product_name}`,
+    text: `Hello ${target.name || 'Customer'},\n\nYour licence key for ${target.product_name} is: ${finalKey}\nType: ${type}\nMax activations: ${max}\nExpires: ${expires || 'Lifetime'}\n`,
+    html: `<p>Hello ${target.name || 'Customer'},</p><p>Your licence key for <strong>${target.product_name}</strong> is: <code>${finalKey}</code></p><p>Type: ${type} · Max activations: ${max} · Expires: ${expires || 'Lifetime'}</p>`,
+  })
+
   refresh()
   return undefined
 }
@@ -32,7 +98,10 @@ export async function generateLicense(_p: LState, form: FormData): Promise<LStat
 export async function setLicenseRevoked(id: string, revoked: boolean) {
   const me = await assertModule('licenses', 'write')
   const { query } = await db()
-  const [l] = await query<{ key: string }>(`UPDATE shop_licenses SET revoked = $1 WHERE id::text = $2 RETURNING license_key AS key`, [revoked === true, String(id).slice(0, 20)])
+  const [l] = await query<{ key: string }>(
+    `UPDATE shop_licenses SET revoked = $1, status = CASE WHEN $1 THEN 'revoked' WHEN expires_at IS NOT NULL AND expires_at < now() THEN 'expired' ELSE 'active' END, updated_at = now() WHERE id::text = $2 RETURNING license_key AS key`,
+    [revoked === true, String(id).slice(0, 20)],
+  )
   if (!l) return
   await event(query, id, revoked ? 'Revoked' : 'Restored')
   await audit(me.userId, revoked ? 'license_revoked' : 'license_restored', l.key)
@@ -43,7 +112,10 @@ export async function extendLicense(id: string, days: number) {
   const me = await assertModule('licenses', 'write')
   if (!Number.isInteger(days) || days < 1 || days > 3650) throw new Error('Invalid')
   const { query } = await db()
-  const [l] = await query<{ key: string }>(`UPDATE shop_licenses SET expires_at = GREATEST(COALESCE(expires_at, now()), now()) + $1 * interval '1 day' WHERE id::text = $2 AND expires_at IS NOT NULL RETURNING license_key AS key`, [days, String(id).slice(0, 20)])
+  const [l] = await query<{ key: string }>(
+    `UPDATE shop_licenses SET expires_at = GREATEST(COALESCE(expires_at, now()), now()) + $1 * interval '1 day', status = CASE WHEN revoked THEN 'revoked' ELSE 'active' END, updated_at = now() WHERE id::text = $2 AND expires_at IS NOT NULL RETURNING license_key AS key`,
+    [days, String(id).slice(0, 20)],
+  )
   if (!l) return
   await event(query, id, 'Expiry extended', `+${days} days`)
   await audit(me.userId, 'license_extended', `${l.key} +${days}d`)
