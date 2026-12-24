@@ -18,8 +18,10 @@ export function proxy(request: NextRequest) {
     : pathname === '/admin/login' || pathname.startsWith('/admin/login/') || pathname.startsWith('/admin/invite/')
   if (!open && !hasCookie) {
     const login = new URL(`/${area}/login`, request.url)
-    // Buying from the website: come back to checkout after sign-in (the login page validates this value).
-    if (pathname === '/account/checkout') login.searchParams.set('next', pathname + request.nextUrl.search)
+    // Preserve intended destination so login returns the user to the page they requested.
+    if (area === 'account' && pathname !== '/account') {
+      login.searchParams.set('next', pathname + request.nextUrl.search)
+    }
     return NextResponse.redirect(login)
   }
 

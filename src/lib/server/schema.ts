@@ -1,5 +1,6 @@
 import 'server-only'
 import { getDb } from './db'
+import { runMigrations } from './migrations'
 
 // Order matters: tables first, then idempotent column additions for databases created by earlier versions.
 const statements = [
@@ -294,6 +295,7 @@ export function ensureSchema() {
   return (globalForSchema.__wmSchema ??= (async () => {
     const { query } = await getDb()
     for (const s of statements) await query(s)
+    await runMigrations(query)
   })())
 }
 
