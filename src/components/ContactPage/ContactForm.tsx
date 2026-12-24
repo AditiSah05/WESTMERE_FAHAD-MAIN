@@ -8,7 +8,7 @@ import { useContactForm } from './useContactForm'
 const input = `${controlClass} h-10 py-2.5`
 
 export default function ContactForm() {
-  const { values, sent, busy, onChange, onSubmit, reset } = useContactForm()
+  const { values, sent, busy, error, onChange, onSubmit, reset } = useContactForm()
   const field = { onChange, className: input }
 
   return (
@@ -23,9 +23,12 @@ export default function ContactForm() {
             <FormField label="Phone*"><input {...field} type="tel" name="phone" required value={values.phone} placeholder="+91 XXXXX XXXXX" /></FormField>
             <FormField label="Company"><input {...field} type="text" name="company" value={values.company} /></FormField>
           </div>
-          <FormField label="Message">
-            <textarea name="message" value={values.message} onChange={onChange} placeholder="Write what's on your mind" className={`${controlClass} h-[100px] resize-y py-4`} />
+          <FormField label="Message*">
+            <textarea name="message" required value={values.message} onChange={onChange} placeholder="Write what's on your mind" className={`${controlClass} h-[100px] resize-y py-4`} />
           </FormField>
+          {/* Honeypot field for spam bots */}
+          <input type="text" name="website" value={values.website} onChange={onChange} tabIndex={-1} autoComplete="off" className="hidden" aria-hidden="true" />
+          {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</p>}
           <button
             type="submit"
             disabled={busy}
