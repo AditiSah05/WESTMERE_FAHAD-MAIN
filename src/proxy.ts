@@ -37,8 +37,10 @@ export function proxy(request: NextRequest) {
     // With a secret sign-in path, never reveal it: signed-out visitors to /admin get a plain 404.
     if (area === 'admin' && adminLoginSlug) return NextResponse.rewrite(new URL('/__not-found', request.url), { status: 404 })
     const login = new URL(area === 'admin' ? ADMIN_LOGIN : '/account/login', request.url)
-    // Buying from the website: come back to checkout after sign-in (the login page validates this value).
-    if (pathname === '/account/checkout') login.searchParams.set('next', pathname + request.nextUrl.search)
+    // Preserve intended destination so login returns the user to the page they requested.
+    if (area === 'account' && pathname !== '/account') {
+      login.searchParams.set('next', pathname + request.nextUrl.search)
+    }
     return NextResponse.redirect(login)
   }
 
