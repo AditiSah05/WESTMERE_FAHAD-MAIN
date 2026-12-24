@@ -3,6 +3,7 @@
 import { ArrowUpRight } from 'lucide-react'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
+import { calcDiscountPercent } from '@/lib/pricing'
 import GenericCover from './GenericCover'
 import PayButton from './PayButton'
 import ProductCover from './ProductCover'
@@ -14,6 +15,7 @@ const chip = 'cursor-pointer rounded-md bg-blue/10 px-2.5 py-1 text-[10px] font-
 const btn = 'flex h-12 w-full items-center justify-center min-[769px]:w-auto min-[769px]:flex-1 gap-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all duration-300'
 
 export default function ProductCard({ product: p, index, onCategory }: Props) {
+  const discount = calcDiscountPercent(p.originalPrice, p.price)
   return (
     <motion.article
       layout
@@ -41,7 +43,16 @@ export default function ProductCard({ product: p, index, onCategory }: Props) {
 
         <div className="mb-6 flex flex-col gap-3 min-[769px]:flex-row">
           <Link href={`/product/${p.id}`} className={`${btn} border border-navy/20 text-navy-deep hover:bg-navy/5`}>Learn more</Link>
-          <PayButton name={p.title} amount={p.price} className={`${btn} bg-navy-deep text-white hover:bg-gold`}>Get {p.title.replace(/ Chrome Extension$/, '')} · ₹{p.price.toLocaleString('en-IN')} <ArrowUpRight size={14} /></PayButton>
+          <PayButton name={p.title} amount={p.price} className={`${btn} bg-navy-deep text-white hover:bg-gold`}>
+            <span>Get {p.title.replace(/ Chrome Extension$/, '')} · ₹{p.price.toLocaleString('en-IN')}</span>
+            {discount > 0 && (
+              <>
+                <span className="ml-1 text-[11px] font-medium line-through opacity-70">₹{p.originalPrice.toLocaleString('en-IN')}</span>
+                <span className="ml-1 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">{discount}% OFF</span>
+              </>
+            )}
+            <ArrowUpRight size={14} />
+          </PayButton>
         </div>
 
         <div className="mt-auto flex items-center justify-between border-t border-mist pt-4 min-[769px]:pt-6">

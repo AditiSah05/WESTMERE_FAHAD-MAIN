@@ -2,9 +2,11 @@
 
 import { revalidatePath } from 'next/cache'
 import { LICENSE_TYPES } from '@/lib/license-shared'
+import { validateProductPrices } from '@/lib/pricing'
 import { assertModule } from '@/lib/server/auth'
 import { categoryExists, categoryNames } from '@/lib/server/categories'
 import { issueLicenseForOrder } from '@/lib/server/licenses'
+import { deleteUploadedImageIfUnused } from '@/lib/server/media'
 import { db } from '@/lib/server/schema'
 import { audit } from '@/lib/server/session'
 
@@ -40,19 +42,39 @@ const PRICING = ['One-time', 'Subscription', 'Custom pricing']
 export async function saveProduct(form: FormData) {
   const me = await assertModule('products', 'write')
   const name = s(form, 'name', 80).trim(), category = s(form, 'category'), kind = s(form, 'kind'), tag = s(form, 'tag', 20).trim()
-  const price = Number(s(form, 'price', 9)), active = s(form, 'status') !== 'Hidden'
-  const description = s(form, 'description', 300).trim(), tech = s(form, 'tech', 80).trim(), image = s(form, 'image', 400).trim(), listed = form.get('listed') === 'on', featured = form.get('featured') === 'on', pricing = s(form, 'pricing')
+  const rawSale = s(form, 'salePrice', 9) || s(form, 'price', 9)
+  const rawOriginal = s(form, 'originalPrice', 9) || rawSale
+  const salePrice = Number(rawSale)
+  const originalPrice = Number(rawOriginal)
+  const statusVal = s(form, 'status')
+  const archived = statusVal === 'Archived'
+  const active = statusVal === 'Published'
+  const description = s(form, 'description', 300).trim(), tech = s(form, 'tech', 80).trim(), image = s(form, 'image', 400).trim(), listed = !archived && form.get('listed') === 'on', featured = form.get('featured') === 'on', pricing = s(form, 'pricing')
   const licenseOn = form.get('licenseOn') === 'on', licenseType = s(form, 'licenseType'), licenseMax = Number(s(form, 'licenseMax', 3)), licenseDays = Number(s(form, 'licenseDays', 4))
   if (licenseOn && (!(LICENSE_TYPES as readonly string[]).includes(licenseType) || !Number.isInteger(licenseMax) || licenseMax < 1 || licenseMax > 500 || !Number.isInteger(licenseDays) || licenseDays < 0 || licenseDays > 3650)) throw new Error('Invalid license settings')
-  if (image && !/^https:\/\/\S+$/.test(image)) throw new Error('Image must be an https link')
-  if (!name || !(await categoryExists(category)) || !KINDS.includes(kind) || !PRICING.includes(pricing) || !Number.isInteger(price) || price < 0 || price > 1_000_000) throw new Error('Invalid')
+  if (image && !/^https:\/\/\S+$/.test(image) && !/^\/media\/[a-z0-9-]+\/\d+$/i.test(image)) throw new Error('Image must be an uploaded file or https link')
+  const priceErr = validateProductPrices(originalPrice, salePrice)
+  if (priceErr) throw new Error(priceErr)
+  if (!name || !(await categoryExists(category)) || !KINDS.includes(kind) || !PRICING.includes(pricing) || originalPrice > 1_000_000) throw new Error('Invalid')
   const { query } = await db()
   const id = s(form, 'id', 60)
+  let previousImage = ''
   if (id) {
-    await query(`UPDATE shop_products SET name = $1, category = $2, kind = $3, price = $4, tag = $5, active = $6, description = $7, tech = $8, image = $9, listed = $10, pricing = $11, featured = $12, license_on_delivery = $13, license_type = $14, license_max = $15, license_days = $16 WHERE id = $17`, [name, category, kind, price, tag, active, description, tech, image, listed, pricing, featured, licenseOn, licenseOn ? licenseType : 'Single Device', licenseOn ? licenseMax : 1, licenseOn ? licenseDays : 365, id])
+    const [existing] = await query<{ image: string }>(`SELECT image FROM shop_products WHERE id = $1`, [id])
+    previousImage = existing?.image ?? ''
+    await query(
+      `UPDATE shop_products SET name = $1, category = $2, kind = $3, price = $4, original_price = $5, sale_price = $6, tag = $7, active = $8, archived = $9, description = $10, tech = $11, image = $12, listed = $13, pricing = $14, featured = $15, license_on_delivery = $16, license_type = $17, license_max = $18, license_days = $19, updated_at = now() WHERE id = $20`,
+      [name, category, kind, salePrice, originalPrice, salePrice, tag, active, archived, description, tech, image, listed, pricing, featured, licenseOn, licenseOn ? licenseType : 'Single Device', licenseOn ? licenseMax : 1, licenseOn ? licenseDays : 365, id],
+    )
+    if (previousImage && previousImage !== image) {
+      await deleteUploadedImageIfUnused(previousImage)
+    }
   } else {
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'product'
-    await query(`INSERT INTO shop_products (id, name, category, kind, price, tag, active, description, tech, image, listed, pricing, featured, license_on_delivery, license_type, license_max, license_days) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO NOTHING`, [`${slug}-${Date.now().toString(36)}`, name, category, kind, price, tag, active, description, tech, image, listed, pricing, featured, licenseOn, licenseOn ? licenseType : 'Single Device', licenseOn ? licenseMax : 1, licenseOn ? licenseDays : 365])
+    await query(
+      `INSERT INTO shop_products (id, name, category, kind, price, original_price, sale_price, tag, active, archived, description, tech, image, listed, pricing, featured, license_on_delivery, license_type, license_max, license_days) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) ON CONFLICT (id) DO NOTHING`,
+      [`${slug}-${Date.now().toString(36)}`, name, category, kind, salePrice, originalPrice, salePrice, tag, active, archived, description, tech, image, listed, pricing, featured, licenseOn, licenseOn ? licenseType : 'Single Device', licenseOn ? licenseMax : 1, licenseOn ? licenseDays : 365],
+    )
   }
   await audit(me.userId, id ? 'product_updated' : 'product_created', name)
   revalidatePath('/admin/shop', 'layout')
@@ -74,10 +96,17 @@ export async function bulkProducts(ids: string[], op: keyof typeof BULK | 'delet
   if (op === 'delete') {
     for (const id of list) {
       const [used] = await query<{ n: string }>(`SELECT (SELECT count(*) FROM shop_orders WHERE product_id = $1) + (SELECT count(*) FROM shop_licenses WHERE product_id = $1) AS n`, [id])
-      if (Number(used.n) > 0) { skipped.push(id); continue }
+      if (Number(used.n) > 0) {
+        // Products with orders or licences are archived instead of hard-deleted.
+        await query(`UPDATE shop_products SET archived = true, active = false, listed = false, updated_at = now() WHERE id = $1`, [id])
+        skipped.push(id)
+        continue
+      }
+      const [existing] = await query<{ image: string }>(`SELECT image FROM shop_products WHERE id = $1`, [id])
       await query(`DELETE FROM shop_wishlist WHERE product_id = $1`, [id])
       await query(`DELETE FROM shop_reviews WHERE product_id = $1`, [id])
       done += (await query(`DELETE FROM shop_products WHERE id = $1 RETURNING id`, [id])).length
+      if (existing?.image) await deleteUploadedImageIfUnused(existing.image)
     }
   } else {
     if (!(op in BULK)) throw new Error('Invalid')

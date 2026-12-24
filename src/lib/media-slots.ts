@@ -13,4 +13,6 @@ export const imageSlots: ImageSlot[] = [
 ]
 
 export const isSlot = (v: string) => imageSlots.some((s) => s.slot === v)
-export const MAX_IMAGE_BYTES = 3 * 1024 * 1024
+export const isUploadedSlot = (v: string) => /^upload-[a-z0-9-]+$/i.test(v)
+export const isValidMediaSlot = (v: string) => isSlot(v) || isUploadedSlot(v)
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024

@@ -3,7 +3,7 @@ import type { Row } from '@/lib/admin/types'
 import { customerLicenses } from './licenses'
 import { db } from './schema'
 
-export type Product = { id: string; name: string; category: string; kind: 'website' | 'software' | 'service'; price: number; rating: string; tag: string }
+export type Product = { id: string; name: string; category: string; kind: 'website' | 'software' | 'service'; price: number; originalPrice?: number; salePrice?: number; rating: string; tag: string }
 
 /** A product as shown on the public Products page. */
 export type ListedProduct = Product & { description: string; tech: string[]; image: string }
@@ -31,14 +31,14 @@ async function ready() {
 
 export async function products(): Promise<Product[]> {
   const { query } = await ready()
-  return query<Product>(`SELECT id, name, category, kind, price, rating, CASE WHEN featured AND tag = '' THEN 'Featured' ELSE tag END AS tag FROM shop_products WHERE active ORDER BY featured DESC, price`)
+  return query<Product>(`SELECT id, name, category, kind, COALESCE(sale_price, price) AS price, COALESCE(original_price, price) AS "originalPrice", COALESCE(sale_price, price) AS "salePrice", rating, CASE WHEN featured AND tag = '' THEN 'Featured' ELSE tag END AS tag FROM shop_products WHERE active AND NOT archived ORDER BY featured DESC, price`)
 }
 
-/** Products shown on the public page: on sale (not hidden) and ticked "show on the Products page". */
+/** Products shown on the public page: on sale (not hidden/archived) and ticked "show on the Products page". */
 export async function listedProducts(): Promise<ListedProduct[]> {
   const { query } = await ready()
   const rows = await query<Product & { description: string; tech: string; image: string }>(
-    `SELECT id, name, category, kind, price, rating, CASE WHEN featured AND tag = '' THEN 'Featured' ELSE tag END AS tag, description, tech, image FROM shop_products WHERE active AND listed ORDER BY featured DESC, (id = 'mailora') DESC, price, name`,
+    `SELECT id, name, category, kind, COALESCE(sale_price, price) AS price, COALESCE(original_price, price) AS "originalPrice", COALESCE(sale_price, price) AS "salePrice", rating, CASE WHEN featured AND tag = '' THEN 'Featured' ELSE tag END AS tag, description, tech, image FROM shop_products WHERE active AND NOT archived AND listed ORDER BY featured DESC, (id = 'mailora') DESC, price, name`,
   )
   return rows.map((r) => ({ ...r, tech: r.tech.split(',').map((t) => t.trim()).filter(Boolean) }))
 }

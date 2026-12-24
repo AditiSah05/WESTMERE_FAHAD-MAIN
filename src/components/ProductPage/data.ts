@@ -8,6 +8,7 @@ export type CatalogueProduct = {
   categories: string[]
   type: string
   price: number
+  originalPrice: number
   tech: string[]
   image: string
   rating: number | null
@@ -23,7 +24,8 @@ export const toCatalogue = (rows: ListedProduct[]): CatalogueProduct[] =>
     description: r.description,
     categories: [r.category],
     type: KIND_LABEL[r.kind],
-    price: r.price,
+    price: r.salePrice ?? r.price,
+    originalPrice: r.originalPrice ?? r.price,
     tech: r.tech,
     image: r.image,
     rating: r.rating ? Number(r.rating) : null,
