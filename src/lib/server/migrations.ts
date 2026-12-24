@@ -140,6 +140,97 @@ const MIGRATIONS: Migration[] = [
       `ALTER TABLE site_media ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()`,
     ],
   },
+  {
+    version: 7,
+    name: '007_crm_coupons_integrations',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS coupons (
+        id bigserial PRIMARY KEY,
+        code text NOT NULL UNIQUE,
+        discount_text text NOT NULL,
+        applies_to text NOT NULL DEFAULT 'All digital products',
+        customer_segment text NOT NULL DEFAULT 'All customers',
+        usage_current integer NOT NULL DEFAULT 0,
+        usage_limit integer NOT NULL DEFAULT 100,
+        min_spend integer NOT NULL DEFAULT 0,
+        expires_at timestamptz,
+        status text NOT NULL DEFAULT 'Active',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE TABLE IF NOT EXISTS crm_leads (
+        id bigserial PRIMARY KEY,
+        name text NOT NULL,
+        email text NOT NULL,
+        phone text NOT NULL DEFAULT '',
+        company text NOT NULL DEFAULT '',
+        service text NOT NULL DEFAULT '',
+        value integer NOT NULL DEFAULT 0,
+        stage text NOT NULL DEFAULT 'New Lead',
+        source text NOT NULL DEFAULT 'Website',
+        owner text NOT NULL DEFAULT 'Admin',
+        status text NOT NULL DEFAULT 'Active',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE TABLE IF NOT EXISTS crm_followups (
+        id bigserial PRIMARY KEY,
+        lead_id bigint REFERENCES crm_leads(id) ON DELETE CASCADE,
+        title text NOT NULL,
+        due_at timestamptz NOT NULL DEFAULT now(),
+        done boolean NOT NULL DEFAULT false,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE TABLE IF NOT EXISTS support_projects (
+        id bigserial PRIMARY KEY,
+        name text NOT NULL,
+        client text NOT NULL DEFAULT '',
+        category text NOT NULL DEFAULT 'Web Development',
+        progress integer NOT NULL DEFAULT 0,
+        due_date text NOT NULL DEFAULT '',
+        status text NOT NULL DEFAULT 'Active',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE TABLE IF NOT EXISTS integrations_config (
+        id text PRIMARY KEY,
+        name text NOT NULL,
+        slug text NOT NULL UNIQUE,
+        category text NOT NULL,
+        description text NOT NULL DEFAULT '',
+        status text NOT NULL DEFAULT 'Disconnected',
+        details text NOT NULL DEFAULT '',
+        last_sync timestamptz,
+        docs_url text NOT NULL DEFAULT '',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE TABLE IF NOT EXISTS webhook_endpoints (
+        id bigserial PRIMARY KEY,
+        name text NOT NULL,
+        url text NOT NULL,
+        events jsonb NOT NULL DEFAULT '[]'::jsonb,
+        status text NOT NULL DEFAULT 'Active',
+        success_rate text NOT NULL DEFAULT '100%',
+        last_triggered timestamptz,
+        secret_hash text NOT NULL DEFAULT '',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE TABLE IF NOT EXISTS api_keys (
+        id bigserial PRIMARY KEY,
+        name text NOT NULL,
+        key_prefix text NOT NULL,
+        key_hash text NOT NULL UNIQUE,
+        scope text NOT NULL DEFAULT 'Read Only',
+        last_used_at timestamptz,
+        status text NOT NULL DEFAULT 'Active',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`,
+    ],
+  },
 ]
 
 export async function runMigrations(query: Query): Promise<void> {

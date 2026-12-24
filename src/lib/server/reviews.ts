@@ -1,4 +1,5 @@
 import 'server-only'
+import { db } from './schema'
 
 export type ReviewStatus = 'Published' | 'Pending' | 'Reported' | 'Hidden'
 
@@ -60,175 +61,86 @@ export type ReviewsOverview = {
   needsAttention: AttentionItem[]
 }
 
-const SEED_REVIEWS: ReviewItem[] = [
-  {
-    id: 'rev_1',
-    customerName: 'Aarav Mehta',
-    customerEmail: 'aarav.mehta@example.com',
-    avatarInitial: 'AM',
-    avatarBg: 'bg-purple-100 text-purple-700',
-    productName: 'Mailora Chrome Extension',
-    productCategory: 'Software / Extension',
-    rating: 5,
-    title: 'Excellent tool for email marketing',
-    contentSnippet: 'The Mailora extension is super easy to use and saves a lot of time managing client outreaches...',
-    isVerified: true,
-    submittedDate: '28 Oct 2026, 11:24 AM',
-    status: 'Published',
-  },
-  {
-    id: 'rev_2',
-    customerName: 'Zoya Khan',
-    customerEmail: 'zoya.khan@example.com',
-    avatarInitial: 'ZK',
-    avatarBg: 'bg-pink-100 text-pink-700',
-    productName: 'Business Website UI Kit',
-    productCategory: 'Website Template',
-    rating: 4,
-    title: 'Clean and professional design',
-    contentSnippet: 'Loved the design quality and the component structure. It integrated effortlessly with our Next.js frontend...',
-    isVerified: true,
-    submittedDate: '27 Oct 2026, 04:10 PM',
-    status: 'Pending',
-  },
-  {
-    id: 'rev_3',
-    customerName: 'Rohan Iyer',
-    customerEmail: 'rohan.iyer@example.com',
-    avatarInitial: 'RI',
-    avatarBg: 'bg-amber-100 text-amber-700',
-    productName: 'NZXTGEN CRM',
-    productCategory: 'CRM Software',
-    rating: 5,
-    title: 'Powerful and reliable CRM',
-    contentSnippet: 'The CRM is feature rich, well built and fits perfectly for our multi-client pipeline workflows...',
-    isVerified: true,
-    submittedDate: '26 Oct 2026, 06:52 PM',
-    status: 'Published',
-  },
-  {
-    id: 'rev_4',
-    customerName: 'Ananya Sharma',
-    customerEmail: 'ananya.sharma@example.com',
-    avatarInitial: 'AS',
-    avatarBg: 'bg-emerald-100 text-emerald-700',
-    productName: 'E-commerce Website Template',
-    productCategory: 'Website Template',
-    rating: 4,
-    title: 'Great template for online stores',
-    contentSnippet: 'The template is modern, responsive and easy to customise. Checkout flow is smooth...',
-    isVerified: true,
-    submittedDate: '25 Oct 2026, 02:36 PM',
-    status: 'Reported',
-  },
-  {
-    id: 'rev_5',
-    customerName: 'Vikram Suri',
-    customerEmail: 'vikram.suri@example.com',
-    avatarInitial: 'VS',
-    avatarBg: 'bg-blue-100 text-blue-700',
-    productName: 'SEO Dashboard Application',
-    productCategory: 'SaaS / Tool',
-    rating: 5,
-    title: 'Very useful for our SEO team',
-    contentSnippet: 'The dashboard gives clear insights and helps us track rankings across several domains effortlessly...',
-    isVerified: true,
-    submittedDate: '24 Oct 2026, 11:05 AM',
-    status: 'Published',
-  },
-  {
-    id: 'rev_6',
-    customerName: 'Priya Desai',
-    customerEmail: 'priya.desai@example.com',
-    avatarInitial: 'PD',
-    avatarBg: 'bg-purple-100 text-purple-700',
-    productName: 'Workflow Automation Pack',
-    productCategory: 'Software / Automation',
-    rating: 4,
-    title: 'Good value and time saving',
-    contentSnippet: 'Helped us automate multiple processes. Setup was simple and scripts are well documented...',
-    isVerified: false,
-    submittedDate: '23 Oct 2026, 05:48 PM',
-    status: 'Hidden',
-  },
-]
-
+/** Real PostgreSQL-backed Reviews overview from `shop_reviews` (zero demo/seed rows). */
 export async function getReviewsOverview(): Promise<ReviewsOverview> {
+  const { query } = await db()
+  const rows = await query<{
+    id: string
+    customer_name: string
+    customer_email: string
+    product_id: string
+    product_name: string
+    product_category: string
+    rating: number
+    feedback: string
+    status: string
+    verified: boolean
+  }>(
+    `SELECT r.user_id || ':' || r.product_id AS id,
+            COALESCE(NULLIF(u.name, ''), u.email) AS customer_name,
+            u.email AS customer_email,
+            p.id AS product_id,
+            p.name AS product_name,
+            p.category AS product_category,
+            r.rating,
+            r.feedback,
+            r.status,
+            EXISTS(SELECT 1 FROM shop_orders o WHERE o.user_id = r.user_id AND o.product_id = r.product_id AND o.payment_status = 'Paid') AS verified
+     FROM shop_reviews r
+     JOIN shop_users u ON u.id = r.user_id
+     JOIN shop_products p ON p.id = r.product_id
+     ORDER BY (r.status = 'Pending') DESC`,
+  )
+
+  const reviews: ReviewItem[] = rows.map((r) => {
+    const words = r.customer_name.trim().split(/\s+/).filter(Boolean)
+    const initial = words.length > 1 ? `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase() : (words[0]?.[0] ?? 'U').toUpperCase()
+    const status: ReviewStatus = r.status === 'Published' ? 'Published' : r.status === 'Rejected' || r.status === 'Hidden' ? 'Hidden' : 'Pending'
+    return {
+      id: r.id,
+      customerName: r.customer_name,
+      customerEmail: r.customer_email,
+      avatarInitial: initial,
+      avatarBg: 'bg-blue-100 text-blue-700',
+      productName: r.product_name,
+      productCategory: r.product_category,
+      rating: r.rating,
+      title: `${r.rating}★ review for ${r.product_name}`,
+      contentSnippet: r.feedback || 'No written comment.',
+      isVerified: r.verified,
+      submittedDate: 'Recorded',
+      status,
+    }
+  })
+
+  const total = reviews.length
+  const avg = total ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / total) * 10) / 10 : 0
+  const pending = reviews.filter((r) => r.status === 'Pending').length
+  const published = reviews.filter((r) => r.status === 'Published').length
+  const hidden = reviews.filter((r) => r.status === 'Hidden').length
+  const verified = reviews.filter((r) => r.isVerified).length
+
+  const distribution: RatingDistributionItem[] = [5, 4, 3, 2, 1].map((stars) => {
+    const count = reviews.filter((r) => r.rating === stars).length
+    return { stars, count, pct: total ? Math.round((count / total) * 1000) / 10 : 0 }
+  })
+
   return {
     stats: {
-      totalReviews: {
-        label: 'Total Reviews',
-        value: 428,
-        subtext: 'All customer reviews',
-      },
-      avgRating: {
-        label: 'Average Rating',
-        value: '4.6 / 5',
-        stars: 4.6,
-      },
-      pendingApproval: {
-        label: 'Pending Approval',
-        value: 7,
-        subtext: 'Awaiting moderation',
-      },
-      publishedReviews: {
-        label: 'Published Reviews',
-        value: 389,
-        subtext: 'Visible on public site',
-      },
-      reportedReviews: {
-        label: 'Reported Reviews',
-        value: 5,
-        subtext: 'Customer-reported reviews',
-      },
-      verifiedPurchases: {
-        label: 'Verified Purchases',
-        value: 342,
-        badge: '79.9%',
-        subtext: 'Reviews from verified orders',
-      },
+      totalReviews: { label: 'Total Reviews', value: total, subtext: 'All customer reviews' },
+      avgRating: { label: 'Average Rating', value: `${avg} / 5`, stars: Math.round(avg) },
+      pendingApproval: { label: 'Pending Approval', value: pending, subtext: 'Awaiting moderation' },
+      publishedReviews: { label: 'Published Reviews', value: published, subtext: 'Visible on public site' },
+      reportedReviews: { label: 'Reported Reviews', value: 0, subtext: 'Customer-reported reviews' },
+      verifiedPurchases: { label: 'Verified Purchases', value: verified, badge: total ? `${Math.round((verified / total) * 100)}%` : '0%', subtext: 'From paid orders' },
     },
-    reviews: SEED_REVIEWS,
-    distribution: [
-      { stars: 5, count: 256, pct: 59.8 },
-      { stars: 4, count: 104, pct: 24.3 },
-      { stars: 3, count: 38, pct: 8.9 },
-      { stars: 2, count: 18, pct: 4.2 },
-      { stars: 1, count: 12, pct: 2.8 },
-    ],
-    ratingTrend: {
-      months: ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'],
-      points: [4.3, 4.45, 4.52, 4.58, 4.62, 4.7],
-    },
-    topRatedProducts: [
-      { id: 'p_1', name: 'Mailora Chrome Extension', iconType: 'plane', rating: 4.8, reviewsCount: 128 },
-      { id: 'p_2', name: 'NZXTGEN CRM', iconType: 'grid', rating: 4.7, reviewsCount: 96 },
-      { id: 'p_3', name: 'SEO Dashboard Application', iconType: 'chart', rating: 4.6, reviewsCount: 64 },
-      { id: 'p_4', name: 'Business Website UI Kit', iconType: 'layers', rating: 4.6, reviewsCount: 52 },
-      { id: 'p_5', name: 'Workflow Automation Pack', iconType: 'lightning', rating: 4.5, reviewsCount: 37 },
-    ],
+    reviews,
+    distribution,
+    ratingTrend: { months: ['Current'], points: [avg] },
+    topRatedProducts: [],
     needsAttention: [
-      {
-        id: 'att_1',
-        title: '5 Reported reviews',
-        description: 'Review reports require moderation',
-        count: 5,
-        type: 'reported',
-      },
-      {
-        id: 'att_2',
-        title: '7 Pending approvals',
-        description: 'Reviews waiting for your review',
-        count: 7,
-        type: 'pending',
-      },
-      {
-        id: 'att_3',
-        title: '8 Hidden reviews',
-        description: 'Currently not visible on public site',
-        count: 8,
-        type: 'hidden',
-      },
+      { id: 'att_pending', title: `${pending} Pending approvals`, description: 'Reviews waiting for your review', count: pending, type: 'pending' },
+      { id: 'att_hidden', title: `${hidden} Hidden reviews`, description: 'Not visible on public site', count: hidden, type: 'hidden' },
     ],
   }
 }

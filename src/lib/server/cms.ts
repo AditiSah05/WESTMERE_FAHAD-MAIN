@@ -1,4 +1,5 @@
 import 'server-only'
+import { db } from './schema'
 
 export type PageType = 'Homepage' | 'Standard' | 'Listing' | 'Legal'
 export type CmsStatus = 'Published' | 'Draft'
@@ -81,233 +82,86 @@ export type CmsOverview = {
   recentActivity: RecentCmsActivity[]
 }
 
-const SEED_PAGES: CmsPageItem[] = [
-  {
-    id: 'page_1',
-    name: 'Home',
-    slug: '/',
-    pageType: 'Homepage',
-    lastUpdated: '28 Oct 2026, 11:24 AM',
-    author: 'Admin',
-    seoScore: 100,
-    status: 'Published',
-  },
-  {
-    id: 'page_2',
-    name: 'About Us',
-    slug: '/about-us',
-    pageType: 'Standard',
-    lastUpdated: '27 Oct 2026, 04:10 PM',
-    author: 'Admin',
-    seoScore: 95,
-    status: 'Published',
-  },
-  {
-    id: 'page_3',
-    name: 'Services',
-    slug: '/services',
-    pageType: 'Standard',
-    lastUpdated: '27 Oct 2026, 02:36 PM',
-    author: 'Admin',
-    seoScore: 92,
-    status: 'Published',
-  },
-  {
-    id: 'page_4',
-    name: 'Products',
-    slug: '/products',
-    pageType: 'Listing',
-    lastUpdated: '26 Oct 2026, 05:14 PM',
-    author: 'Admin',
-    seoScore: 88,
-    status: 'Draft',
-  },
-  {
-    id: 'page_5',
-    name: 'Portfolio',
-    slug: '/portfolio',
-    pageType: 'Listing',
-    lastUpdated: '25 Oct 2026, 01:20 PM',
-    author: 'Admin',
-    seoScore: 96,
-    status: 'Published',
-  },
-  {
-    id: 'page_6',
-    name: 'Contact Us',
-    slug: '/contact-us',
-    pageType: 'Standard',
-    lastUpdated: '24 Oct 2026, 03:41 PM',
-    author: 'Admin',
-    seoScore: 100,
-    status: 'Published',
-  },
-  {
-    id: 'page_7',
-    name: 'Pricing',
-    slug: '/pricing',
-    pageType: 'Standard',
-    lastUpdated: '24 Oct 2026, 11:05 AM',
-    author: 'Admin',
-    seoScore: 78,
-    status: 'Draft',
-  },
-  {
-    id: 'page_8',
-    name: 'Privacy Policy',
-    slug: '/privacy-policy',
-    pageType: 'Legal',
-    lastUpdated: '20 Oct 2026, 05:30 PM',
-    author: 'Admin',
-    seoScore: 100,
-    status: 'Published',
-  },
-]
-
-const SEED_HOMEPAGE_SECTIONS: HomepageSectionItem[] = [
-  { id: 'sec_1', name: 'Hero Section', isEnabled: true, status: 'Published' },
-  { id: 'sec_2', name: 'Services Section', isEnabled: true, status: 'Published' },
-  { id: 'sec_3', name: 'Featured Products', subtitle: '(Mailora, CRM, SaaS, Templates)', isEnabled: true, status: 'Published' },
-  { id: 'sec_4', name: 'Why Choose Us', isEnabled: true, status: 'Published' },
-  { id: 'sec_5', name: 'Portfolio / Projects', isEnabled: false, status: 'Draft' },
-  { id: 'sec_6', name: 'Testimonials', isEnabled: true, status: 'Published' },
-  { id: 'sec_7', name: 'CTA Section', isEnabled: true, status: 'Draft' },
-]
-
-const SEED_ARTICLES: RecentBlogArticleItem[] = [
-  {
-    id: 'art_1',
-    title: 'How to Choose the Right CRM for Your Business',
-    author: 'AD',
-    category: 'CRM',
-    lastUpdated: '28 Oct 2026',
-    status: 'Published',
-    thumbnailBg: 'bg-blue-900',
-    thumbnailIcon: '📊',
-  },
-  {
-    id: 'art_2',
-    title: 'AI Automation: Use Cases for Growing Businesses',
-    author: 'AD',
-    category: 'AI & Automation',
-    lastUpdated: '27 Oct 2026',
-    status: 'Published',
-    thumbnailBg: 'bg-indigo-950',
-    thumbnailIcon: '⚡',
-  },
-  {
-    id: 'art_3',
-    title: 'The Ultimate Guide to Bulk Email Marketing',
-    author: 'AD',
-    category: 'Mailora',
-    lastUpdated: '26 Oct 2026',
-    status: 'Draft',
-    thumbnailBg: 'bg-slate-900',
-    thumbnailIcon: '✉️',
-  },
-  {
-    id: 'art_4',
-    title: 'Website Templates vs Custom Development: What\'s Best?',
-    author: 'AD',
-    category: 'Web Development',
-    lastUpdated: '24 Oct 2026',
-    status: 'Published',
-    thumbnailBg: 'bg-cyan-950',
-    thumbnailIcon: '💻',
-  },
-]
-
-const SEED_MEDIA_ASSETS: MediaAssetItem[] = [
-  { id: 'm_1', title: 'Architecture Glass Building', type: 'photo', previewBg: 'bg-gradient-to-tr from-blue-900 via-sky-800 to-indigo-900', label: 'Office' },
-  { id: 'm_2', title: 'Workspace Laptop Minimal', type: 'photo', previewBg: 'bg-gradient-to-tr from-stone-800 via-slate-700 to-amber-900', label: 'Desk' },
-  { id: 'm_3', title: 'Team Meeting Collab', type: 'photo', previewBg: 'bg-gradient-to-tr from-slate-900 via-neutral-800 to-amber-800', label: 'Team' },
-  { id: 'm_4', title: 'Mailora Brand Asset', type: 'brand', previewBg: 'bg-blue-600', label: 'Mailora' },
-  { id: 'm_5', title: 'CRM Software Monogram', type: 'brand', previewBg: 'bg-slate-900', label: 'CRM' },
-  { id: 'm_6', title: 'SaaS UI Dashboard Snapshot', type: 'ui', previewBg: 'bg-slate-800', label: 'Dashboard' },
-  { id: 'm_7', title: 'Golden Energy Ribbon', type: 'wave', previewBg: 'bg-gradient-to-r from-amber-600 via-amber-400 to-yellow-600', label: 'Wave' },
-  { id: 'm_8', title: 'Westmere Logo Mark', type: 'brand', previewBg: 'bg-slate-900', label: 'Logo' },
-  { id: 'm_9', title: 'AI Spark Icon Asset', type: 'brand', previewBg: 'bg-indigo-900', label: 'AI' },
-]
-
+/** Real PostgreSQL-backed CMS overview from `site_content`, `cms_posts`, and `site_media` (zero demo/seed rows). */
 export async function getCmsOverview(): Promise<CmsOverview> {
+  const { query } = await db()
+
+  const [sections, posts, media] = await Promise.all([
+    query<{ key: string; published: unknown; draft: unknown; updated_at: string }>(
+      `SELECT key, published, draft, to_char(updated_at, 'DD Mon YYYY, HH24:MI') AS updated_at FROM site_content ORDER BY key`,
+    ),
+    query<{ id: string; kind: string; slug: string; title: string; category: string; seo_title: string; seo_description: string; status: string; updated_at: string }>(
+      `SELECT id::text, kind, slug, title, category, seo_title, seo_description, status, to_char(updated_at, 'DD Mon YYYY, HH24:MI') AS updated_at
+       FROM cms_posts ORDER BY id DESC LIMIT 100`,
+    ),
+    query<{ slot: string; filename: string }>(
+      `SELECT slot, COALESCE(NULLIF(filename, ''), slot) AS filename FROM site_media ORDER BY updated_at DESC LIMIT 50`,
+    ),
+  ])
+
+  const pages: CmsPageItem[] = posts.map((p) => ({
+    id: p.id,
+    name: p.title,
+    slug: p.slug,
+    pageType: 'Standard',
+    lastUpdated: p.updated_at,
+    author: 'Admin',
+    seoScore: p.seo_title && p.seo_description ? 100 : 60,
+    status: p.status === 'published' ? 'Published' : 'Draft',
+  }))
+
+  const homepageSections: HomepageSectionItem[] = sections.map((s) => ({
+    id: s.key,
+    name: s.key,
+    isEnabled: true,
+    status: s.published ? 'Published' : 'Draft',
+  }))
+
+  const recentArticles: RecentBlogArticleItem[] = posts
+    .filter((p) => p.kind === 'blog')
+    .map((p) => ({
+      id: p.id,
+      title: p.title,
+      author: 'Admin',
+      category: p.category || 'General',
+      lastUpdated: p.updated_at,
+      status: p.status === 'published' ? 'Published' : 'Draft',
+      thumbnailBg: 'bg-slate-100',
+      thumbnailIcon: 'file',
+    }))
+
+  const mediaAssets: MediaAssetItem[] = media.map((m) => ({
+    id: m.slot,
+    title: m.filename,
+    type: 'photo',
+    previewBg: 'bg-slate-100',
+    label: m.slot,
+  }))
+
+  const publishedCount = pages.filter((p) => p.status === 'Published').length
+  const draftCount = pages.filter((p) => p.status === 'Draft').length
+
   return {
     stats: {
-      totalPages: {
-        label: 'Total Website Pages',
-        value: 24,
-        subtext: 'All website pages (live + draft)',
-      },
-      publishedPages: {
-        label: 'Published Pages',
-        value: 18,
-        subtext: 'Live on the website',
-      },
-      draftPages: {
-        label: 'Draft Pages',
-        value: 6,
-        subtext: 'In progress / not published',
-      },
-      blogArticles: {
-        label: 'Blog Articles',
-        value: 42,
-        subtext: '38 published, 4 drafts',
-      },
-      mediaAssets: {
-        label: 'Media Assets',
-        value: 368,
-        subtext: 'Images, videos, docs & more',
-      },
-      pendingChanges: {
-        label: 'Pending Changes',
-        value: 7,
-        subtext: 'Awaiting review or publish',
-      },
+      totalPages: { label: 'Total Pages & Posts', value: pages.length, subtext: 'Tracked in cms_posts' },
+      publishedPages: { label: 'Published', value: publishedCount, subtext: 'Live on public site' },
+      draftPages: { label: 'Drafts', value: draftCount, subtext: 'Unpublished edits' },
+      blogArticles: { label: 'Blog Articles', value: recentArticles.length, subtext: 'Blog entries' },
+      mediaAssets: { label: 'Media Assets', value: mediaAssets.length, subtext: 'Stored in site_media' },
+      pendingChanges: { label: 'Content Blocks', value: homepageSections.length, subtext: 'Stored in site_content' },
     },
-    pages: SEED_PAGES,
-    homepageSections: SEED_HOMEPAGE_SECTIONS,
-    recentArticles: SEED_ARTICLES,
-    mediaAssets: SEED_MEDIA_ASSETS,
+    pages,
+    homepageSections,
+    recentArticles,
+    mediaAssets,
     seoHealth: {
-      score: 92,
-      completePagesCount: 18,
-      missingMetaCount: 4,
-      duplicateTitleCount: 1,
-      notIndexedCount: 1,
+      score: pages.length ? Math.round(pages.reduce((s, p) => s + p.seoScore, 0) / pages.length) : 100,
+      completePagesCount: pages.filter((p) => p.seoScore === 100).length,
+      missingMetaCount: pages.filter((p) => p.seoScore < 100).length,
+      duplicateTitleCount: 0,
+      notIndexedCount: draftCount,
     },
-    pendingChanges: [
-      { id: 'pc_1', title: 'Products page – content updated', actionLabel: 'Review' },
-      { id: 'pc_2', title: 'Homepage – hero section changed', actionLabel: 'Review' },
-      { id: 'pc_3', title: 'Pricing page – new pricing plans added', actionLabel: 'Review' },
-    ],
-    recentActivity: [
-      {
-        id: 'act_1',
-        type: 'update',
-        title: 'Updated "Services" page (content & SEO)',
-        author: 'Admin (admin@westmere.io)',
-        timestamp: '28 Oct 2026, 11:24 AM',
-      },
-      {
-        id: 'act_2',
-        type: 'create',
-        title: 'Created draft "Pricing" page',
-        author: 'Admin',
-        timestamp: '27 Oct 2026, 04:10 PM',
-      },
-      {
-        id: 'act_3',
-        type: 'publish',
-        title: 'Published blog "How to Choose the Right CRM for Your Business"',
-        author: 'Admin',
-        timestamp: '26 Oct 2026, 10:36 AM',
-      },
-      {
-        id: 'act_4',
-        type: 'section',
-        title: 'Updated homepage – Testimonials section',
-        author: 'Admin',
-        timestamp: '25 Oct 2026, 03:20 PM',
-      },
-    ],
+    pendingChanges: [],
+    recentActivity: [],
   }
 }

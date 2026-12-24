@@ -1,36 +1,26 @@
 import { requireModule } from '@/lib/server/auth'
 import VisitorRatingsView from '@/components/admin/ratings/VisitorRatingsView'
-import {
-  SEED_VISITOR_RATINGS,
-  VISITOR_RATINGS_STATS,
-  RATING_DISTRIBUTION,
-  RATING_TRENDS,
-  RATING_SENTIMENT,
-  LATEST_FEEDBACK,
-  INITIAL_WIDGET_SETTINGS,
-  INITIAL_SUBMISSION_SETTINGS,
-  MODERATION_SUMMARY,
-  RECENT_ACTIVITY,
-} from '@/lib/server/visitor-ratings'
+import { getVisitorRatingsOverview } from '@/lib/server/visitor-ratings'
 
 export const metadata = { title: 'Visitor ratings' }
 export const dynamic = 'force-dynamic'
 
 export default async function Page() {
   await requireModule('reviews')
+  const data = await getVisitorRatingsOverview()
 
   return (
     <VisitorRatingsView
-      initialRatings={SEED_VISITOR_RATINGS}
-      stats={VISITOR_RATINGS_STATS}
-      distribution={RATING_DISTRIBUTION}
-      trends={RATING_TRENDS}
-      sentiment={RATING_SENTIMENT}
-      feedback={LATEST_FEEDBACK}
-      widgetSettings={INITIAL_WIDGET_SETTINGS}
-      submissionSettings={INITIAL_SUBMISSION_SETTINGS}
-      moderation={MODERATION_SUMMARY}
-      activities={RECENT_ACTIVITY}
+      initialRatings={data.ratings}
+      stats={data.stats}
+      distribution={data.distribution}
+      trends={data.trends}
+      sentiment={data.sentiment}
+      feedback={data.feedback}
+      widgetSettings={data.widgetSettings}
+      submissionSettings={data.submissionSettings}
+      moderation={data.moderation}
+      activities={data.activities}
     />
   )
 }

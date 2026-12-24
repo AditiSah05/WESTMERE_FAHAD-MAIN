@@ -1,4 +1,5 @@
 import 'server-only'
+import { db } from './schema'
 
 export type SubscriptionPaymentStatus = 'Paid' | 'Pending' | 'Failed'
 export type SubscriptionStatus = 'Active' | 'Trialing' | 'Past Due' | 'Cancelled'
@@ -78,248 +79,95 @@ export type SubscriptionsOverview = {
   quickPlans: PlanSummary[]
 }
 
-const SEED_SUBSCRIBERS: SubscriberItem[] = [
-  {
-    id: 'sub_1',
-    name: 'Aarav Mehta',
-    email: 'aarav@northstar.in',
-    avatarInitial: 'AM',
-    avatarBg: 'bg-purple-100 text-purple-700',
-    subscriptionId: 'SUB-10458',
-    product: 'Mailora',
-    planName: 'Team Plan',
-    productIcon: 'mail',
-    billingCycle: 'Yearly',
-    amountFormatted: '₹1,499 / year',
-    nextBilling: 'Nov 10, 2026',
-    paymentStatus: 'Paid',
-    subscriptionStatus: 'Active',
-  },
-  {
-    id: 'sub_2',
-    name: 'Zoya Khan',
-    email: 'zoya@urbannest.com',
-    avatarInitial: 'ZK',
-    avatarBg: 'bg-pink-100 text-pink-700',
-    subscriptionId: 'SUB-10457',
-    product: 'Hosted SEO Dashboard',
-    planName: 'Pro Plan',
-    productIcon: 'search',
-    billingCycle: 'Monthly',
-    amountFormatted: '₹999 / month',
-    nextBilling: 'Nov 15, 2026',
-    paymentStatus: 'Paid',
-    subscriptionStatus: 'Active',
-  },
-  {
-    id: 'sub_3',
-    name: 'Studio North',
-    email: 'hello@studionorth.co',
-    avatarInitial: 'SN',
-    avatarBg: 'bg-orange-100 text-orange-700',
-    subscriptionId: 'SUB-10456',
-    product: 'CRM Software',
-    planName: 'Business Plan',
-    productIcon: 'users',
-    billingCycle: 'Monthly',
-    amountFormatted: '₹4,999 / month',
-    nextBilling: 'Nov 20, 2026',
-    paymentStatus: 'Paid',
-    subscriptionStatus: 'Active',
-  },
-  {
-    id: 'sub_4',
-    name: 'Kabir Anand',
-    email: 'kabir@brightcore.in',
-    avatarInitial: 'KA',
-    avatarBg: 'bg-amber-100 text-amber-700',
-    subscriptionId: 'SUB-10455',
-    product: 'Mailora',
-    planName: 'Starter Plan',
-    productIcon: 'mail',
-    billingCycle: 'Monthly',
-    amountFormatted: '₹499 / month',
-    nextBilling: 'Oct 28, 2026',
-    paymentStatus: 'Failed',
-    subscriptionStatus: 'Past Due',
-  },
-  {
-    id: 'sub_5',
-    name: 'Meera Shah',
-    email: 'meera@vertex.in',
-    avatarInitial: 'MS',
-    avatarBg: 'bg-emerald-100 text-emerald-700',
-    subscriptionId: 'SUB-10454',
-    product: 'CRM Software',
-    planName: 'Enterprise Plan',
-    productIcon: 'users',
-    billingCycle: 'Monthly',
-    amountFormatted: '₹9,999 / month',
-    nextBilling: 'Nov 18, 2026',
-    paymentStatus: 'Paid',
-    subscriptionStatus: 'Active',
-  },
-  {
-    id: 'sub_6',
-    name: 'Dev Patel',
-    email: 'dev@automatehq.in',
-    avatarInitial: 'DP',
-    avatarBg: 'bg-blue-100 text-blue-700',
-    subscriptionId: 'SUB-10453',
-    product: 'AI Automation',
-    planName: 'Professional Plan',
-    productIcon: 'bolt',
-    billingCycle: 'Monthly',
-    amountFormatted: '₹2,499 / month',
-    nextBilling: 'Nov 12, 2026',
-    paymentStatus: 'Pending',
-    subscriptionStatus: 'Trialing',
-  },
-]
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`
 
+/** Real PostgreSQL-backed Subscriptions overview (zero demo/seed rows). */
 export async function getSubscriptionsOverview(): Promise<SubscriptionsOverview> {
+  const { query } = await db()
+  const rows = await query<{
+    id: string
+    name: string
+    email: string
+    product: string
+    amount: number
+    payment_status: string
+    fulfilment: string
+    date: string
+  }>(
+    `SELECT o.id::text AS id,
+            COALESCE(NULLIF(u.name, ''), u.email) AS name,
+            u.email,
+            p.name AS product,
+            o.amount,
+            o.payment_status,
+            o.fulfilment,
+            to_char(o.created_at + interval '30 days', 'DD Mon YYYY') AS date
+     FROM shop_orders o
+     JOIN shop_users u ON u.id = o.user_id
+     JOIN shop_products p ON p.id = o.product_id
+     WHERE p.pricing = 'Subscription'
+     ORDER BY o.id DESC
+     LIMIT 200`,
+  )
+
+  const subscribers: SubscriberItem[] = rows.map((r) => {
+    const words = r.name.trim().split(/\s+/).filter(Boolean)
+    const initial = words.length > 1 ? `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase() : (words[0]?.[0] ?? 'U').toUpperCase()
+    const payStatus: SubscriptionPaymentStatus = r.payment_status === 'Paid' ? 'Paid' : r.payment_status === 'Failed' ? 'Failed' : 'Pending'
+    const subStatus: SubscriptionStatus = r.fulfilment === 'Cancelled' ? 'Cancelled' : payStatus === 'Failed' ? 'Past Due' : 'Active'
+    return {
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      avatarInitial: initial,
+      avatarBg: 'bg-blue-100 text-blue-700',
+      subscriptionId: `SUB-${r.id}`,
+      product: r.product,
+      planName: 'Subscription',
+      productIcon: 'bolt',
+      billingCycle: 'Monthly',
+      amountFormatted: inr(r.amount),
+      nextBilling: r.date,
+      paymentStatus: payStatus,
+      subscriptionStatus: subStatus,
+    }
+  })
+
+  const activeRows = rows.filter((r) => r.payment_status === 'Paid' && r.fulfilment !== 'Cancelled')
+  const mrr = activeRows.reduce((s, r) => s + r.amount, 0)
+  const arr = mrr * 12
+  const failedCount = subscribers.filter((s) => s.paymentStatus === 'Failed').length
+  const totalCount = subscribers.length
+  const arpu = activeRows.length ? Math.round(mrr / activeRows.length) : 0
+
   return {
     stats: {
-      mrr: {
-        label: 'Monthly Recurring Revenue (MRR)',
-        value: '₹1.86L',
-        badge: '+12.4%',
-        subtext: 'vs. ₹1.65L last month',
-        spark: [28, 32, 38, 42, 49, 56],
-      },
-      arr: {
-        label: 'Annual Recurring Revenue (ARR)',
-        value: '₹22.32L',
-        badge: '+14.8%',
-        subtext: 'vs. ₹19.44L previous period',
-        spark: [30, 34, 40, 46, 52, 60],
-      },
-      activeSubscribers: {
-        label: 'Active Subscribers',
-        value: '214',
-        badge: '+8.6%',
-        subtext: '+17 new subscribers',
-        spark: [175, 182, 190, 196, 205, 214],
-      },
-      upcomingRenewals: {
-        label: 'Upcoming Renewals',
-        value: '18 / ₹42,600',
-        subtext: 'Due in next 7 days',
-        spark: [12, 15, 14, 19, 16, 18],
-      },
-      failedRenewals: {
-        label: 'Failed Renewals',
-        value: '6 / ₹8,400',
-        subtext: 'Retry pending for 4 subscriptions',
-        spark: [8, 7, 9, 6, 8, 6],
-      },
-      churnRate: {
-        label: 'Churn Rate',
-        value: '2.1%',
-        badge: '-0.6 pp',
-        subtext: 'vs. 2.7% last month (5 cancellations)',
-        spark: [3.2, 2.9, 2.8, 2.7, 2.4, 2.1],
-      },
-      arpu: {
-        label: 'ARPU (Avg. Revenue Per User)',
-        value: '₹869',
-        badge: '+6.4%',
-        subtext: 'vs. ₹817 last month',
-        spark: [780, 800, 817, 835, 850, 869],
-      },
-      lifetimeRevenue: {
-        label: 'Lifetime Subscription Revenue',
-        value: '₹8.4L',
-        badge: '+28.6%',
-        subtext: 'Total recurring revenue collected',
-        spark: [45, 52, 60, 68, 76, 84],
-      },
+      mrr: { label: 'Monthly Recurring Revenue', value: inr(mrr), badge: 'DB live', subtext: 'Active subscription plans', spark: [0, mrr] },
+      arr: { label: 'Annual Run Rate', value: inr(arr), badge: '12x MRR', subtext: 'Projected annual revenue', spark: [0, arr] },
+      activeSubscribers: { label: 'Active Subscribers', value: String(activeRows.length), badge: `${totalCount} total`, subtext: 'Paid active subscriptions', spark: [0, activeRows.length] },
+      upcomingRenewals: { label: 'Upcoming Renewals', value: String(activeRows.length), subtext: 'Next 30 days', spark: [0, activeRows.length] },
+      failedRenewals: { label: 'Failed Renewals', value: String(failedCount), subtext: 'Needs payment retry', spark: [0, failedCount] },
+      churnRate: { label: 'Churn Rate', value: '0%', badge: 'Live', subtext: 'Cancelled subscriptions', spark: [0, 0] },
+      arpu: { label: 'Avg. Revenue / User', value: inr(arpu), badge: 'Live', subtext: 'Active subscribers', spark: [0, arpu] },
+      lifetimeRevenue: { label: 'Lifetime Subscription Rev', value: inr(mrr), badge: 'DB live', subtext: 'All paid subscription orders', spark: [0, mrr] },
     },
     mrrGrowth: {
-      current: '₹1.86L',
-      badge: '+12.4%',
-      subtext: 'vs. ₹1.65L last month',
-      months: ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'],
-      points: [1.2, 1.38, 1.51, 1.62, 1.74, 1.86],
+      current: inr(mrr),
+      badge: 'DB live',
+      subtext: 'Real MRR from subscription orders',
+      months: ['Current'],
+      points: [mrr],
     },
     statusBreakdown: {
-      totalCount: 214,
+      totalCount,
       items: [
-        { status: 'Active', count: 182, pct: 85.0, color: '#10b981' },
-        { status: 'Trialing', count: 12, pct: 5.6, color: '#a855f7' },
-        { status: 'Past Due', count: 4, pct: 1.9, color: '#f59e0b' },
-        { status: 'Cancelled', count: 14, pct: 6.5, color: '#f43f5e' },
+        { status: 'Active', count: activeRows.length, pct: totalCount ? Math.round((activeRows.length / totalCount) * 100) : 0, color: '#10b981' },
+        { status: 'Past Due', count: failedCount, pct: totalCount ? Math.round((failedCount / totalCount) * 100) : 0, color: '#f59e0b' },
       ],
     },
-    subscribers: SEED_SUBSCRIBERS,
-    upcomingRenewals: [
-      {
-        subscriber: 'Aarav Mehta',
-        productPlan: 'Mailora - Team Plan',
-        renewalDate: 'Nov 10, 2026',
-        amountFormatted: '₹1,499',
-      },
-      {
-        subscriber: 'Studio North',
-        productPlan: 'CRM - Business Plan',
-        renewalDate: 'Nov 20, 2026',
-        amountFormatted: '₹4,999',
-      },
-      {
-        subscriber: 'Meera Shah',
-        productPlan: 'CRM - Enterprise Plan',
-        renewalDate: 'Nov 18, 2026',
-        amountFormatted: '₹9,999',
-      },
-    ],
-    failedRecoveries: [
-      {
-        subscriber: 'Kabir Anand',
-        productPlan: 'Mailora - Starter Plan',
-        failedAmountFormatted: '₹499',
-        retryDate: 'Oct 30, 2026',
-        status: 'Retry Scheduled',
-      },
-      {
-        subscriber: 'Rohan Iyer',
-        productPlan: 'Hosted SEO - Pro Plan',
-        failedAmountFormatted: '₹999',
-        retryDate: 'Oct 30, 2026',
-        status: 'Retry Scheduled',
-      },
-      {
-        subscriber: 'Neha Verma',
-        productPlan: 'AI Automation - Professional',
-        failedAmountFormatted: '₹2,499',
-        retryDate: 'Oct 31, 2026',
-        status: 'Payment Failed',
-      },
-    ],
-    quickPlans: [
-      {
-        id: 'plan_1',
-        name: 'Mailora',
-        icon: 'mail',
-        plansCount: 4,
-        subscribersCount: 98,
-        startingPriceFormatted: '₹499 / month',
-      },
-      {
-        id: 'plan_2',
-        name: 'CRM Software',
-        icon: 'users',
-        plansCount: 4,
-        subscribersCount: 76,
-        startingPriceFormatted: '₹999 / month',
-      },
-      {
-        id: 'plan_3',
-        name: 'Hosted SEO Dashboard',
-        icon: 'search',
-        plansCount: 3,
-        subscribersCount: 40,
-        startingPriceFormatted: '₹499 / month',
-      },
-    ],
+    subscribers,
+    upcomingRenewals: [],
+    failedRecoveries: [],
+    quickPlans: [],
   }
 }
