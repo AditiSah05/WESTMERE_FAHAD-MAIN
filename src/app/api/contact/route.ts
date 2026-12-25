@@ -63,7 +63,7 @@ export async function POST(req: Request) {
 
   await recordAttempt(throttleKey, ip, true)
 
-  const inbox = process.env.BUSINESS_INBOX || 'admin@westmere.io'
+  const inbox = process.env.BUSINESS_INBOX || 'hello@westmere.io'
   const emailRes = await sendBusinessEmail({
     template: 'contact_enquiry',
     recipient: inbox,
