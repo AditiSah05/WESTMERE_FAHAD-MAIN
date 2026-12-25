@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { assertModule } from '@/lib/server/auth'
+import { nextInvoiceNumber } from '@/lib/server/invoice-settings'
 import { db } from '@/lib/server/schema'
 import { audit } from '@/lib/server/session'
 
@@ -32,7 +33,7 @@ export async function createInvoiceAction(form: FormData) {
        RETURNING id::text`,
       [client, amount, method, reference, status, note],
     )
-    const num = `INV-${new Date().getFullYear()}-${payment.id.padStart(4, '0')}`
+    const num = await nextInvoiceNumber(payment.id)
     await query(
       `INSERT INTO invoices (number, payment_id, storage_path) VALUES ($1, $2, $3)`,
       [num, payment.id, `/api/invoices/${payment.id}`],

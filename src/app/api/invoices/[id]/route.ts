@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server'
 import { getCustomer } from '@/lib/server/customer'
+import { getInvoiceConfig } from '@/lib/server/invoice-settings'
 import { db } from '@/lib/server/schema'
 import { getAdmin } from '@/lib/server/session'
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** Private invoice download: owner customer or admin only. Generated from stored DB records. */
+/** Private invoice download: owner customer or admin only. Uses admin-configured Company/GST/Invoice settings. */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const [admin, customer] = await Promise.all([getAdmin(), getCustomer()])
   if (!admin && !customer) {
@@ -59,26 +60,53 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: 'Forbidden.' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
   }
 
+  const cfg = await getInvoiceConfig()
+  const title = cfg.gstRequired ? 'Tax Invoice' : 'Payment Invoice / Receipt'
+
+  let subtotal = row.amount
+  let gstAmount = 0
+  let grandTotal = row.amount
+
+  if (cfg.gstRequired && cfg.gstRate > 0) {
+    if (cfg.gstInclusive) {
+      subtotal = Math.round(row.amount / (1 + cfg.gstRate / 100))
+      gstAmount = row.amount - subtotal
+    } else {
+      gstAmount = Math.round((row.amount * cfg.gstRate) / 100)
+      grandTotal = row.amount + gstAmount
+    }
+  }
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Invoice ${esc(row.invoice_number)}</title>
+  <title>${esc(title)} · ${esc(row.invoice_number)}</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 40px; }
     .box { max-width: 720px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; padding: 32px; }
+    .top { display: flex; justify-content: space-between; gap: 24px; border-bottom: 1px solid #e2e8f0; padding-bottom: 20px; }
     h1 { margin: 0 0 4px; font-size: 22px; }
-    .muted { color: #64748b; font-size: 13px; }
+    .muted { color: #64748b; font-size: 13px; line-height: 1.5; }
     table { width: 100%; border-collapse: collapse; margin-top: 24px; }
     th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e2e8f0; font-size: 14px; }
     .total { font-weight: 700; font-size: 16px; }
+    .footer { margin-top: 24px; font-size: 12px; color: #64748b; }
   </style>
 </head>
 <body>
   <div class="box">
-    <h1>Westmere — Tax Invoice / Receipt</h1>
-    <p class="muted">Invoice: ${esc(row.invoice_number)} · Date: ${esc(row.paid_at || row.created_at)}</p>
-    <p style="margin-top:16px"><strong>Billed to:</strong> ${esc(row.client_name)} ${row.email ? `(${esc(row.email)})` : ''}</p>
+    <div class="top">
+      <div>
+        <h1>${esc(cfg.companyName)}</h1>
+        <div class="muted">${esc(cfg.address).replace(/\n/g, '<br/>')}<br/>${esc(cfg.email)} · ${esc(cfg.phone)}${cfg.gstin ? `<br/><strong>GSTIN:</strong> ${esc(cfg.gstin)}` : ''}</div>
+      </div>
+      <div style="text-align:right">
+        <div style="font-weight:700;font-size:16px">${esc(title)}</div>
+        <div class="muted">No: ${esc(row.invoice_number)}<br/>Date: ${esc(row.paid_at || row.created_at)}</div>
+      </div>
+    </div>
+    <p style="margin-top:20px;font-size:14px"><strong>Billed to:</strong> ${esc(row.client_name)} ${row.email ? `(${esc(row.email)})` : ''}</p>
     <table>
       <thead><tr><th>Description</th><th>Method</th><th>Reference</th><th>Status</th><th>Amount</th></tr></thead>
       <tbody>
@@ -87,11 +115,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
           <td>${esc(row.method)}</td>
           <td>${esc(row.reference || '—')}</td>
           <td>${esc(row.status)}</td>
-          <td>₹${row.amount.toLocaleString('en-IN')}</td>
+          <td>₹${subtotal.toLocaleString('en-IN')}</td>
         </tr>
-        <tr class="total"><td colspan="4">Total</td><td>₹${row.amount.toLocaleString('en-IN')}</td></tr>
+        ${cfg.gstRequired ? `<tr><td colspan="4">GST (${cfg.gstRate}%)</td><td>₹${gstAmount.toLocaleString('en-IN')}</td></tr>` : ''}
+        <tr class="total"><td colspan="4">Total</td><td>₹${grandTotal.toLocaleString('en-IN')}</td></tr>
       </tbody>
     </table>
+    ${cfg.footer ? `<p class="footer">${esc(cfg.footer)}</p>` : ''}
   </div>
 </body>
 </html>`
