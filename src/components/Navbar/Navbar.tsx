@@ -36,20 +36,20 @@ export default function Navbar({
     <>
       <header className="pointer-events-none fixed inset-x-0 top-2.5 z-[1000] flex justify-center px-2.5 md:top-8 md:px-4">
         <motion.nav
-          className="pointer-events-auto flex h-[50px] w-full items-center overflow-hidden rounded-lg border-2 border-sky bg-white outline outline-1 outline-navy/5 shadow-[0_2px_3px_rgba(27,42,74,0.05),0_14px_20px_rgba(27,42,74,0.05)] md:h-[54px] md:w-auto md:min-w-[480px]"
+          className="pointer-events-auto flex h-[50px] w-full items-center overflow-hidden rounded-lg border-2 border-sky bg-white outline outline-1 outline-navy/5 shadow-[0_2px_3px_rgba(27,42,74,0.05),0_14px_20px_rgba(27,42,74,0.05)] md:h-[54px] md:w-auto md:min-w-[580px] lg:min-w-[660px]"
           initial={{ y: -30, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
         >
-          <div className="flex flex-1 items-center self-stretch p-2 md:flex-none md:grow md:p-3">
+          <div className="flex flex-1 items-center self-stretch px-3 py-2 md:flex-none md:grow md:px-5 md:py-3">
             <Logo />
           </div>
           {divider}
-          <div className="flex w-14 items-center justify-center self-stretch p-2 md:w-[70px] md:p-3">
+          <div className="flex w-14 items-center justify-center self-stretch p-2 md:w-[74px] md:p-3">
             <MenuButton open={open} onToggle={() => setOpen((v) => !v)} />
           </div>
           {divider}
-          <div className="flex items-center justify-end gap-2 self-stretch p-2 md:min-w-[140px] md:flex-1 md:p-3">
+          <div className="flex items-center justify-end gap-2.5 self-stretch px-2.5 py-2 md:min-w-[190px] md:flex-1 md:gap-3 md:px-5 md:py-3">
             <Link
               href={customer ? '/account' : '/account/login'}
               aria-label={customer ? 'My account' : 'Sign in'}
