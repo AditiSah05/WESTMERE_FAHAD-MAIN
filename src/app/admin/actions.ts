@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation'
 import { assertAdmin } from '@/lib/server/auth'
+import { getEmailConfig, sendBusinessEmail } from '@/lib/server/email'
 import { fakeVerify, hashPassword, passwordProblem, verifyPassword } from '@/lib/server/password'
 import { db } from '@/lib/server/schema'
 import { ADMIN_LOGIN } from '@/lib/admin/loginPath'
@@ -70,5 +71,14 @@ export async function changePassword(_prev: FormState, form: FormData): Promise<
   await query(`UPDATE admin_users SET password_hash = $1, password_changed_at = now() WHERE id = $2`, [await hashPassword(next), admin.userId])
   await revokeOtherSessions(admin.userId, admin.sessionId)
   await audit(admin.userId, 'password_changed', 'other sessions revoked')
+  if ((await getEmailConfig()).sendSecurityEmail) {
+    await sendBusinessEmail({
+      template: 'password_changed',
+      recipient: admin.email,
+      subject: 'Your Westmere admin password was changed',
+      text: 'Your Westmere admin password was just updated and other active sessions were signed out.',
+      html: '<p>Your Westmere admin password was just updated and other active sessions were signed out.</p>',
+    })
+  }
   return { ok: 'Password updated. You were kept signed in here; all other sessions were signed out.' }
 }

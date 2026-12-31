@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { FULFILMENT, METHODS, PAYMENT } from '@/lib/order-shared'
 import { assertModule } from '@/lib/server/auth'
+import { getEmailConfig, sendBusinessEmail } from '@/lib/server/email'
 import { issueLicenseForOrder } from '@/lib/server/licenses'
 import { db } from '@/lib/server/schema'
 import { audit } from '@/lib/server/session'
@@ -21,11 +22,24 @@ export async function createManualOrder(_p: OState, form: FormData): Promise<OSt
   if (!Number.isInteger(amount) || amount < 0 || amount > 10_000_000) return { error: 'Enter the amount as a whole number of rupees.' }
   if (fulfilment === 'Delivered' && !paidLike(payment)) return { error: 'An unpaid order cannot be marked Delivered.' }
   const { query } = await db()
-  if (!(await query(`SELECT 1 FROM shop_users u, shop_products p WHERE u.id::text = $1 AND p.id = $2`, [userId, productId])).length) return { error: 'Choose a customer and a product.' }
+  const [target] = await query<{ email: string; name: string; product_name: string }>(
+    `SELECT u.email, COALESCE(NULLIF(u.name, ''), 'Customer') AS name, p.name AS product_name FROM shop_users u, shop_products p WHERE u.id::text = $1 AND p.id = $2`,
+    [userId, productId],
+  )
+  if (!target) return { error: 'Choose a customer and a product.' }
   const [o] = await query<{ id: string }>(`INSERT INTO shop_orders (user_id, product_id, amount, payment_status, fulfilment, method, manual, note, payment_ref) VALUES ($1,$2,$3,$4,$5,$6,true,$7,$8) RETURNING id::text`, [userId, productId, amount, payment, fulfilment, method, note, ref])
   await audit(me.userId, 'order_created', `#WM-${o.id} ₹${amount} ${payment}/${fulfilment}`)
   const key = await issueLicenseForOrder(Number(o.id))
   if (key) await audit(me.userId, 'license_auto_created', `${key} for order #WM-${o.id}`)
+  if (paidLike(payment) && (await getEmailConfig()).sendOrderEmail) {
+    await sendBusinessEmail({
+      template: 'order_confirmation',
+      recipient: target.email,
+      subject: `Order #WM-${o.id} confirmed — ${target.product_name}`,
+      text: `Hello ${target.name},\n\nYour order #WM-${o.id} for ${target.product_name} (₹${amount.toLocaleString('en-IN')}) is ${payment} / ${fulfilment}.${key ? `\nLicence key: ${key}` : ''}\n`,
+      html: `<p>Hello ${target.name},</p><p>Your order <strong>#WM-${o.id}</strong> for <strong>${target.product_name}</strong> (₹${amount.toLocaleString('en-IN')}) is <strong>${payment}</strong> (${fulfilment}).</p>${key ? `<p>Licence key: <code>${key}</code></p>` : ''}`,
+    })
+  }
   refresh()
   return undefined
 }
@@ -41,6 +55,21 @@ export async function updateOrder(_p: OState, form: FormData): Promise<OState> {
   await audit(me.userId, 'order_status', `#WM-${id}: ${payment} / ${fulfilment}`)
   const key = await issueLicenseForOrder(Number(id))
   if (key) await audit(me.userId, 'license_auto_created', `${key} for order #WM-${id}`)
+  if (paidLike(payment) && (await getEmailConfig()).sendOrderEmail) {
+    const [info] = await query<{ email: string; name: string; product_name: string; amount: number }>(
+      `SELECT u.email, COALESCE(NULLIF(u.name, ''), 'Customer') AS name, p.name AS product_name, o.amount FROM shop_orders o JOIN shop_users u ON u.id = o.user_id JOIN shop_products p ON p.id = o.product_id WHERE o.id::text = $1`,
+      [id],
+    )
+    if (info) {
+      await sendBusinessEmail({
+        template: 'order_confirmation',
+        recipient: info.email,
+        subject: `Order #WM-${id} update — ${info.product_name}`,
+        text: `Hello ${info.name},\n\nYour order #WM-${id} for ${info.product_name} (₹${info.amount.toLocaleString('en-IN')}) is now ${payment} / ${fulfilment}.${key ? `\nLicence key: ${key}` : ''}\n`,
+        html: `<p>Hello ${info.name},</p><p>Your order <strong>#WM-${id}</strong> for <strong>${info.product_name}</strong> (₹${info.amount.toLocaleString('en-IN')}) is now <strong>${payment}</strong> (${fulfilment}).</p>${key ? `<p>Licence key: <code>${key}</code></p>` : ''}`,
+      })
+    }
+  }
   refresh()
   return undefined
 }

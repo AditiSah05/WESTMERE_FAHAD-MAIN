@@ -16,29 +16,58 @@ export type EmailResult = {
   error: string
 }
 
+export type EmailConfig = {
+  apiKey: string
+  fromEmail: string
+  businessInbox: string
+  sendWelcomeEmail: boolean
+  sendOrderEmail: boolean
+  sendSecurityEmail: boolean
+}
+
+export async function getEmailConfig(): Promise<EmailConfig> {
+  let row: Record<string, unknown> | null = null
+  try {
+    const { query } = await db()
+    const rows = await query<Record<string, unknown>>(`SELECT * FROM "rec_settings_email" LIMIT 1`)
+    row = rows[0] ?? null
+  } catch {
+    // Table may not exist until admin saves Email settings
+  }
+
+  return {
+    apiKey: String(row?.resendApiKey || process.env.RESEND_API_KEY || '').trim(),
+    fromEmail: String(row?.fromEmail || process.env.EMAIL_FROM || 'Westmere <noreply@westmere.io>').trim(),
+    businessInbox: String(row?.businessInbox || process.env.BUSINESS_INBOX || 'hello@westmere.io').trim(),
+    sendWelcomeEmail: row?.sendWelcomeEmail !== undefined ? Boolean(row.sendWelcomeEmail) : true,
+    sendOrderEmail: row?.sendOrderEmail !== undefined ? Boolean(row.sendOrderEmail) : true,
+    sendSecurityEmail: row?.sendSecurityEmail !== undefined ? Boolean(row.sendSecurityEmail) : true,
+  }
+}
+
 /**
  * Send business email from server functions only and record every attempt in `email_log`.
+ * Reads admin-configured settings from `rec_settings_email` with env-var fallback.
  * Never throws; callers decide how to handle delivery failure without rolling back DB records.
  */
 export async function sendBusinessEmail(input: EmailInput): Promise<EmailResult> {
   const { query } = await db()
-  const apiKey = process.env.RESEND_API_KEY
-  const from = process.env.EMAIL_FROM || 'Westmere <noreply@westmere.io>'
+  const cfg = await getEmailConfig()
 
   let status: EmailResult['status'] = 'queued'
   let providerId = ''
   let error = ''
 
-  if (apiKey) {
+  if (cfg.apiKey) {
     try {
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${cfg.apiKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          from,
+          from: cfg.fromEmail,
           to: [input.recipient],
           subject: input.subject,
           html: input.html,
@@ -59,7 +88,7 @@ export async function sendBusinessEmail(input: EmailInput): Promise<EmailResult>
     }
   } else {
     status = 'failed'
-    error = 'Email provider not configured (RESEND_API_KEY missing)'
+    error = 'Email provider not configured (set Resend API key in Admin Settings or RESEND_API_KEY env)'
   }
 
   try {

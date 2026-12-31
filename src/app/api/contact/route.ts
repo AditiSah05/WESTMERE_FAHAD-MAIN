@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { randomUUID } from 'node:crypto'
-import { sendBusinessEmail } from '@/lib/server/email'
+import { getEmailConfig, sendBusinessEmail } from '@/lib/server/email'
 import { trustedIp } from '@/lib/server/ip'
 import { db } from '@/lib/server/schema'
 import { isLocked, recordAttempt } from '@/lib/server/throttle'
@@ -63,10 +63,10 @@ export async function POST(req: Request) {
 
   await recordAttempt(throttleKey, ip, true)
 
-  const inbox = process.env.BUSINESS_INBOX || 'hello@westmere.io'
+  const cfg = await getEmailConfig()
   const emailRes = await sendBusinessEmail({
     template: 'contact_enquiry',
-    recipient: inbox,
+    recipient: cfg.businessInbox,
     subject: `New Westmere enquiry from ${name}`,
     text: `Name: ${name}\nEmail: ${email}\nPhone: ${phone}\nCompany: ${company || '—'}\n\nMessage:\n${message}`,
     html: `<p><strong>Name:</strong> ${esc(name)}</p><p><strong>Email:</strong> ${esc(email)}</p><p><strong>Phone:</strong> ${esc(phone)}</p><p><strong>Company:</strong> ${esc(company || '—')}</p><p><strong>Message:</strong><br/>${esc(message).replace(/\n/g, '<br/>')}</p>`,

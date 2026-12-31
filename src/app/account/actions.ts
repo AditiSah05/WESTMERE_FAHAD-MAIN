@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { safeNext } from '@/lib/account/next'
 import { phoneOk } from '@/lib/account/phone'
 import { createCustomerSession, destroyCustomerSession } from '@/lib/server/customer'
+import { getEmailConfig, sendBusinessEmail } from '@/lib/server/email'
 import { fakeVerify, hashPassword, passwordProblem, verifyPassword } from '@/lib/server/password'
 import { db } from '@/lib/server/schema'
 import { clientInfo } from '@/lib/server/session'
@@ -58,6 +59,16 @@ export async function customerSignup(_p: AuthState, form: FormData): Promise<Aut
   // Same message either way would be ideal; an existing address is only revealed to the person typing it.
   if (!created) return { error: 'An account with this email already exists. Try signing in.' }
   await query(`INSERT INTO shop_profiles (user_id, phone) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET phone = $2`, [created.id, phone])
+  const emailCfg = await getEmailConfig()
+  if (emailCfg.sendWelcomeEmail) {
+    await sendBusinessEmail({
+      template: 'customer_welcome',
+      recipient: email,
+      subject: 'Welcome to Westmere',
+      text: `Hello ${name},\n\nYour Westmere account is ready. Sign in anytime at https://westmere.io/account.\n`,
+      html: `<p>Hello ${name},</p><p>Your Westmere account is ready. Sign in anytime at <a href="https://westmere.io/account">westmere.io/account</a>.</p>`,
+    })
+  }
   await createCustomerSession(created.id)
   redirect(safeNext(form.get('next')) ?? '/account')
 }
